@@ -1,0 +1,25 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "ues-ui/theme.css";
+@source "../../node_modules/ues-ui/dist";
+@source "../../node_modules/streamdown/dist/*.js";
+
+/* Acento propio de CogniFlow. El resto de tokens viene de ues-ui. */
+:root {
+  --primary: #6b2a5b;
+  --primary-hover: #531f47;
+  --brand-subtle: #f6ebf3;
+  --brand-muted: #ecd8e6;
+  --brand-foreground: #6b2a5b;
+  --chart-1: #6b2a5b;
+  --sidebar-primary: #8f4079;
+}
+
+.dark {
+  --primary: #93457e;
+  --primary-hover: #a5548f;
+  --brand-subtle: #2a1825;
+  --brand-muted: #40243a;
+  --brand-foreground: #e6b0d6;
+  --chart-1: #d58ac0;
+}
