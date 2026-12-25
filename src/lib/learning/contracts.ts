@@ -5,14 +5,24 @@ import type { DiagnosticQuestion, Feedback, Mastery, Message, Plan } from "./typ
 
 /** Entradas y salidas de `/api/learning/*`, compartidas por cliente y servidor. */
 
+export const declaredLevel = z.enum(["cero", "basico", "intermedio", "avanzado"]);
+export type DeclaredLevel = z.infer<typeof declaredLevel>;
+
 export const createSessionInput = z.strictObject({
   goal: z.string().trim().min(3).max(500),
   language: z.enum(["es", "en"]),
   /** Minutos que el estudiante tiene disponibles hoy. */
   minutes: z.union([z.literal(10), z.literal(20), z.literal(40)]).optional(),
+  onboarding: z.strictObject({ level: declaredLevel }).optional(),
 });
 export type CreateSessionInput = z.infer<typeof createSessionInput>;
 export type CreateSessionResult = { sessionId: string; diagnostic: DiagnosticQuestion[]; plan?: Plan };
+export type OnboardingDraft = CreateSessionResult & {
+  goal: string;
+  language: CreateSessionInput["language"];
+  minutes: number | null;
+  level: DeclaredLevel;
+};
 
 /**
  * Pide un turno del tutor. Con `text` responde a un mensaje; sin él, prepara la siguiente actividad.

@@ -1,6 +1,6 @@
 import { turnInput } from "@/lib/learning/contracts";
 import { handleJson, streamEvents } from "@/lib/learning/http";
-import { requireLearnerId } from "@/lib/learning/learner";
+import { requireIdentity } from "@/lib/learning/auth";
 import { startTurn } from "@/lib/learning/orchestrator";
 
 export const maxDuration = 200;
@@ -9,7 +9,8 @@ export const maxDuration = 200;
 export async function POST(request: Request) {
   return handleJson(request, turnInput, async (input) => {
     const controller = new AbortController();
-    request.signal.addEventListener("abort", () => controller.abort());
-    return streamEvents(await startTurn(await requireLearnerId(), input, controller.signal), controller);
+    const signal = AbortSignal.any([request.signal, controller.signal]);
+    const identity = await requireIdentity();
+    return streamEvents(await startTurn(identity.learnerId, input, signal), controller);
   });
 }

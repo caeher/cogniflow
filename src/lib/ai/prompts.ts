@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import type { DeclaredLevel } from "@/lib/learning/contracts";
 import type { Evidence, Language, Message } from "@/lib/learning/types";
 
 /** Contexto estructurado del tutor. No se envía el historial completo. */
@@ -15,6 +16,7 @@ export type TutorContext = {
   recentAttempts: Pick<Evidence, "activity" | "result">[];
   recentMessages: Pick<Message, "role" | "text">[];
   minutesAvailable: number | null;
+  declaredLevel: DeclaredLevel | null;
   language: Language;
 };
 
@@ -49,6 +51,7 @@ export const TUTOR_PROMPT = `Eres el tutor de CogniFlow. Recibes un contexto en 
 
 Contenido
 - Adapta la dificultad a recentAttempts y apóyate en knownPrerequisites.
+- Si hay declaredLevel, úsalo para ajustar el vocabulario y el ritmo. Las respuestas del estudiante tienen prioridad.
 - No inventes prerrequisitos ni fuentes, y no afirmes que el estudiante domina algo: eso lo decide el motor.
 - Si faltan datos o no conoces la respuesta, dilo.
 - Si task es "lesson", da una explicación breve con un ejemplo resuelto. No repitas ejemplos de recentMessages.

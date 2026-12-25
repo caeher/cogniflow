@@ -73,6 +73,39 @@ const migrations: string[][] = [
       created_at TEXT NOT NULL
     )`,
   ],
+  [
+    `CREATE TABLE accounts (
+      learner_id TEXT PRIMARY KEY REFERENCES learners(id) ON DELETE CASCADE,
+      email TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      password_hash TEXT NOT NULL,
+      onboarded INTEGER NOT NULL DEFAULT 0 CHECK (onboarded IN (0, 1)),
+      onboarding_session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+      language TEXT NOT NULL DEFAULT 'es' CHECK (language IN ('es', 'en')),
+      show_reasons INTEGER NOT NULL DEFAULT 1 CHECK (show_reasons IN (0, 1))
+    )`,
+    `CREATE TABLE account_sessions (
+      token_hash TEXT PRIMARY KEY,
+      learner_id TEXT NOT NULL REFERENCES accounts(learner_id) ON DELETE CASCADE,
+      expires_at TEXT NOT NULL
+    )`,
+    `CREATE INDEX account_sessions_by_learner ON account_sessions (learner_id)`,
+    `CREATE TABLE password_resets (
+      token_hash TEXT PRIMARY KEY,
+      learner_id TEXT NOT NULL REFERENCES accounts(learner_id) ON DELETE CASCADE,
+      expires_at TEXT NOT NULL
+    )`,
+    `CREATE INDEX password_resets_by_learner ON password_resets (learner_id)`,
+    `CREATE TABLE request_limits (
+      scope TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      window_start TEXT NOT NULL,
+      hits INTEGER NOT NULL,
+      PRIMARY KEY (scope, subject)
+    )`,
+    `ALTER TABLE sessions ADD COLUMN declared_level TEXT`,
+    `ALTER TABLE activities ADD COLUMN diagnostic_position INTEGER`,
+  ],
 ];
 
 export async function migrate(db: Db) {

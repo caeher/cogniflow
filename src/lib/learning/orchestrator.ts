@@ -4,12 +4,13 @@ import type { TutorContext } from "@/lib/ai/prompts";
 import { getProvider, InvalidOutputError, type TutorProvider } from "@/lib/ai/provider";
 import { getDb, type Queryable } from "@/lib/db";
 import { presentationSchema, type Block } from "@/lib/genui/schema";
-import type { CreateSessionInput, CreateSessionResult, EventInput, EventResult, TurnEvent, TurnInput, TurnResult } from "./contracts";
+import type { CreateSessionInput, CreateSessionResult, DeclaredLevel, EventInput, EventResult, OnboardingDraft, TurnEvent, TurnInput, TurnResult } from "./contracts";
 import { RequestError } from "./errors";
 import { concepts, conceptTitle, prerequisites } from "./graph";
 import { applyAttempt, masteryStatus } from "./mastery";
 import { buildPlan, orderedPrerequisites } from "./prerequisites";
 import { lessons, matchGoal, questions, questionsById, type Question } from "./questions";
+import { takeRequest } from "./request-limit";
 import type { AttemptResult, Evidence, Feedback, Language, LearningSession, Mastery, Message, Plan, Progress } from "./types";
 
 /**
@@ -22,7 +23,7 @@ const DEFAULT_GOAL = "descenso";
 const DIAGNOSTIC_SIZE = 3;
 const TURNS_PER_MINUTE = 12;
 
-type SessionRow = { id: string; goal: string; goal_concept: string; language: Language; minutes: number | null };
+type SessionRow = { id: string; goal: string; goal_concept: string; language: Language; minutes: number | null; declared_level: DeclaredLevel | null };
 type MessageRow = { id: string; role: Message["role"]; text: string; presentation: string | null; origin: Message["origin"] | null };
 
 export async function createSession(learnerId: string, input: CreateSessionInput): Promise<CreateSessionResult> {
@@ -36,20 +37,68 @@ export async function createSession(learnerId: string, input: CreateSessionInput
        ON CONFLICT (id) DO UPDATE SET last_seen_at = excluded.last_seen_at`,
       [learnerId, now],
     );
+    if (input.onboarding) {
+      const draft = await readOnboardingDraft(tx, learnerId);
+      if (
+        draft?.goal === input.goal && draft.language === input.language &&
+        draft.minutes === (input.minutes ?? null) && draft.level === input.onboarding.level
+      ) return draft;
+    }
     await tx.query(
-      "INSERT INTO sessions (id, learner_id, goal, goal_concept, language, minutes, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)",
-      [id, learnerId, input.goal, goalConcept, input.language, input.minutes ?? null, now],
+      `INSERT INTO sessions (id, learner_id, goal, goal_concept, language, minutes, created_at, declared_level)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [id, learnerId, input.goal, goalConcept, input.language, input.minutes ?? null, now, input.onboarding?.level ?? null],
     );
+    if (input.onboarding) {
+      const [updated] = await tx.query(
+        "UPDATE accounts SET onboarding_session_id = $1 WHERE learner_id = $2 AND onboarded = 0 RETURNING learner_id",
+        [id, learnerId],
+      );
+      if (!updated) throw new RequestError(409, "Ya completaste el onboarding.");
+    }
     await insertMessage(tx, id, { id: userMessageId(id), role: "user", text: input.goal });
 
     const selected = pickDiagnostic(goalConcept, await countAttempts(tx, learnerId));
     const diagnostic = [];
-    for (const item of selected) {
-      const { activityId, question, options } = await createQuiz(tx, id, item);
+    for (const [position, item] of selected.entries()) {
+      const { activityId, question, options } = await createQuiz(tx, id, item, position);
       diagnostic.push({ id: activityId, concept: item.concept, question, options });
     }
     return { sessionId: id, diagnostic, plan: buildPlan(goalConcept, prerequisites, await readMastery(tx, learnerId)) };
   });
+}
+
+export async function getOnboardingDraft(learnerId: string) {
+  return readOnboardingDraft(await getDb(), learnerId);
+}
+
+async function readOnboardingDraft(tx: Queryable, learnerId: string): Promise<OnboardingDraft | null> {
+  const [session] = await tx.query<SessionRow>(
+    `SELECT s.* FROM accounts a JOIN sessions s ON s.id = a.onboarding_session_id AND s.learner_id = a.learner_id
+     WHERE a.learner_id = $1 AND a.onboarded = 0`,
+    [learnerId],
+  );
+  if (!session?.declared_level) return null;
+  const unanswered = await tx.query<{ id: string; question_id: string }>(
+    `SELECT a.id, a.question_id FROM activities a LEFT JOIN attempts t ON t.activity_id = a.id
+     WHERE a.session_id = $1 AND a.diagnostic_position IS NOT NULL AND t.id IS NULL ORDER BY a.diagnostic_position`,
+    [session.id],
+  );
+  const diagnostic = unanswered.flatMap(({ id, question_id }) => {
+    const item = questionsById.get(question_id);
+    if (!item) return [];
+    const { concept, question, options } = item;
+    return [{ id, concept, question, options: options.map(({ id, label }) => ({ id, label })) }];
+  });
+  return {
+    sessionId: session.id,
+    goal: session.goal,
+    language: session.language,
+    minutes: session.minutes,
+    level: session.declared_level,
+    diagnostic,
+    plan: buildPlan(session.goal_concept, prerequisites, await readMastery(tx, learnerId)),
+  };
 }
 
 /** `null` si no existe o es de otra persona: no se distingue un caso del otro. */
@@ -188,13 +237,9 @@ export async function startTurn(
     const saved = await findTurn(tx, input);
     if (saved) return { message: saved, plan, mastery };
 
-    const minuteAgo = new Date(Date.now() - 60_000).toISOString();
-    const [{ recent }] = await tx.query<{ recent: number }>(
-      `SELECT CAST(COUNT(*) AS INTEGER) AS recent FROM messages m JOIN sessions s ON s.id = m.session_id
-       WHERE s.learner_id = $1 AND m.role = 'assistant' AND m.created_at > $2`,
-      [learnerId, minuteAgo],
-    );
-    if (recent >= TURNS_PER_MINUTE) throw new RequestError(429, "Demasiadas peticiones seguidas. Espera un minuto.");
+    if (!(await takeRequest(tx, "turn", learnerId, 60_000, TURNS_PER_MINUTE))) {
+      throw new RequestError(429, "Demasiadas peticiones seguidas. Espera un minuto.");
+    }
 
     const history = await tx.query<MessageRow>(
       "SELECT id, role, text, presentation, origin FROM messages WHERE session_id = $1 ORDER BY seq DESC LIMIT 6",
@@ -231,7 +276,7 @@ async function* generate(
     isFirst && !matchGoal(goal)
       ? "Tu objetivo no coincide con ningún concepto del catálogo, que por ahora cubre fundamentos de Machine Learning. Empezamos por la ruta hacia el descenso del gradiente.\n\n"
       : "";
-  for (let attempt = 0; provider && attempt < 2; attempt++) {
+  for (let attempt = 0; provider && !signal.aborted && attempt < 2; attempt++) {
     let text = note;
     let blocks: Block[] = [];
     if (note) yield { type: "text", delta: note };
@@ -243,16 +288,19 @@ async function* generate(
         yield chunk;
         if (chunk.type === "reset" && note) yield { type: "text", delta: note };
       }
-      return yield { type: "done", ...(await saveTurn(learnerId, input, turn, { text, blocks, origin: "model" })) };
+      if (signal.aborted) return;
     } catch (error) {
       if (signal.aborted) return;
       console.error("El tutor no pudo responder:", error instanceof Error ? error.message : error);
       yield { type: "reset" };
       // Los errores de red o de la API ya los reintenta el SDK.
       if (!(error instanceof InvalidOutputError)) break;
+      continue;
     }
+    return yield { type: "done", ...(await saveTurn(learnerId, input, turn, { text, blocks, origin: "model" })) };
   }
 
+  if (signal.aborted) return;
   const lesson = lessons[turn.plan.nextConcept];
   const intro = provider
     ? "El tutor con IA no está disponible en este momento."
@@ -261,6 +309,7 @@ async function* generate(
     ? `${intro} Este es el material preparado sobre lo que toca ahora.\n\n${turn.plan.reason}\n\n${lesson.text}`
     : lesson.text);
   yield { type: "text", delta: text };
+  if (signal.aborted) return;
   yield { type: "done", ...(await saveTurn(learnerId, input, turn, { text, blocks: lesson.blocks, origin: "curated" })) };
 }
 
@@ -312,6 +361,7 @@ function tutorContext(input: TurnInput, { session, mastery, plan, evidence, hist
     recentAttempts: evidence.map(({ activity, result }) => ({ activity, result })),
     recentMessages: history.map(({ role, text }) => ({ role, text: text.slice(0, 1500) })),
     minutesAvailable: session.minutes,
+    declaredLevel: session.declared_level,
     language: session.language,
   };
 }
@@ -339,17 +389,25 @@ const rankQuestions = (concept: string, attempts: Map<string, number>) =>
 /** La pregunta menos respondida del concepto. */
 const pickQuestion = (concept: string, attempts: Map<string, number>) => rankQuestions(concept, attempts)[0];
 
-async function createQuiz(tx: Queryable, sessionId: string, { id, concept, question, options }: Question) {
-  const activityId = await insertActivity(tx, sessionId, concept, "quiz", id);
+async function createQuiz(tx: Queryable, sessionId: string, { id, concept, question, options }: Question, position: number | null = null) {
+  const activityId = await insertActivity(tx, sessionId, concept, "quiz", id, position);
   // Se copian solo los campos públicos: ni `answer` ni `feedback` salen de aquí.
   return { type: "quiz" as const, activityId, question, options: options.map(({ id, label }) => ({ id, label })) };
 }
 
-async function insertActivity(tx: Queryable, sessionId: string, concept: string, type: Block["type"], questionId: string | null = null) {
+async function insertActivity(
+  tx: Queryable,
+  sessionId: string,
+  concept: string,
+  type: Block["type"],
+  questionId: string | null = null,
+  position: number | null = null,
+) {
   const id = crypto.randomUUID();
   await tx.query(
-    "INSERT INTO activities (id, session_id, concept, type, question_id, created_at) VALUES ($1, $2, $3, $4, $5, $6)",
-    [id, sessionId, concept, type, questionId, new Date().toISOString()],
+    `INSERT INTO activities (id, session_id, concept, type, question_id, created_at, diagnostic_position)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    [id, sessionId, concept, type, questionId, new Date().toISOString(), position],
   );
   return id;
 }
@@ -399,7 +457,7 @@ async function lockLearner(tx: Queryable, learnerId: string) {
 
 async function findSession(tx: Queryable, learnerId: string, sessionId: string): Promise<SessionRow | undefined> {
   const [session] = await tx.query<SessionRow>(
-    "SELECT id, goal, goal_concept, language, minutes FROM sessions WHERE id = $1 AND learner_id = $2",
+    "SELECT id, goal, goal_concept, language, minutes, declared_level FROM sessions WHERE id = $1 AND learner_id = $2",
     [sessionId, learnerId],
   );
   return session;

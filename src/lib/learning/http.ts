@@ -3,7 +3,8 @@ import type { z } from "zod";
 import type { TurnEvent } from "./contracts";
 import { RequestError } from "./errors";
 
-const fail = (status: number, error: string) => Response.json({ error }, { status });
+const noStore = { "Cache-Control": "no-store" };
+const fail = (status: number, error: string) => Response.json({ error }, { status, headers: noStore });
 
 /** Valida el cuerpo JSON, ejecuta la acción y traduce los errores a HTTP. */
 export async function handleJson<T extends z.ZodType>(
@@ -11,6 +12,14 @@ export async function handleJson<T extends z.ZodType>(
   schema: T,
   action: (input: z.infer<T>) => Promise<unknown>,
 ): Promise<Response> {
+  const origin = request.headers.get("origin");
+  const appUrl = process.env.APP_URL?.trim();
+  if (origin && origin !== new URL(request.url).origin && (!appUrl || origin !== new URL(appUrl).origin)) {
+    return fail(403, "Origen de la solicitud no permitido");
+  }
+  if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
+    return fail(415, "Se requiere application/json");
+  }
   const body: unknown = await request.json().catch(() => undefined);
   const input = schema.safeParse(body);
   if (!input.success) return fail(400, "La solicitud no es válida");
@@ -22,7 +31,7 @@ export async function handle(action: () => Promise<unknown>): Promise<Response> 
   try {
     const result = await action();
     if (result instanceof Response) return result;
-    return result === null ? fail(404, "No encontrado") : Response.json(result);
+    return result === null ? fail(404, "No encontrado") : Response.json(result, { headers: noStore });
   } catch (error) {
     if (error instanceof RequestError) return fail(error.status, error.message);
     console.error(error);
@@ -47,7 +56,10 @@ export function streamEvents(events: AsyncGenerator<TurnEvent>, controller: Abor
         stream.close();
       }
     },
-    cancel: () => controller.abort(),
+    async cancel() {
+      controller.abort();
+      await events.return(undefined);
+    },
   });
   return new Response(body, {
     headers: {

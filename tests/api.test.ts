@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { GET as getAccount, POST as postAccount } from "@/app/api/learning/account/route";
 import { POST as postEvent } from "@/app/api/learning/events/route";
 import { GET as getProgress } from "@/app/api/learning/progress/route";
 import { GET as readSession } from "@/app/api/learning/sessions/[id]/route";
@@ -13,8 +14,11 @@ import { POST as postTurn } from "@/app/api/learning/turns/route";
 import { InvalidOutputError, type TutorProvider } from "@/lib/ai/provider";
 import { readTurn } from "@/lib/client/http-client";
 import { openDb, type Db } from "@/lib/db";
+import { migrate } from "@/lib/db/migrations";
+import { openPostgres } from "@/lib/db/postgres";
 import { streamEvents } from "@/lib/learning/http";
-import { startTurn } from "@/lib/learning/orchestrator";
+import { createSession as createStoredSession, getOnboardingDraft, startTurn } from "@/lib/learning/orchestrator";
+import { getIdentity } from "@/lib/learning/auth";
 import { questions } from "@/lib/learning/questions";
 import type { CreateSessionResult, EventResult } from "@/lib/learning/contracts";
 import type { LearningSession, Progress } from "@/lib/learning/types";
@@ -24,6 +28,7 @@ vi.mock("next/headers", () => ({
   cookies: async () => ({
     get: (name: string) => (jar.has(name) ? { value: jar.get(name) } : undefined),
     set: (name: string, value: string) => void jar.set(name, value),
+    delete: (name: string) => void jar.delete(name),
   }),
 }));
 
@@ -32,9 +37,19 @@ const folder = mkdtempSync(join(tmpdir(), "cogniflow-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
 const post = (body: unknown) =>
-  new Request("http://localhost/api", { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) });
+  new Request("http://localhost/api", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
 const uuid = () => crypto.randomUUID();
 const answerTo = (text: string) => questions.find(({ question }) => question === text)!.answer;
+const password = "contraseña de prueba";
+
+async function signup(email = `${uuid()}@example.com`, name = "Ana") {
+  expect((await postAccount(post({ action: "signup", email, name, password }))).status).toBe(200);
+  return email;
+}
 
 async function start(goal = "Comprender el descenso del gradiente"): Promise<CreateSessionResult> {
   const response = await createSession(post({ goal, language: "es", minutes: 20 }));
@@ -53,7 +68,9 @@ const pendiente = ({ mastery }: { mastery?: Progress["mastery"] }) => mastery!.f
 beforeEach(() => {
   jar.clear();
   vi.stubEnv("LLM_API_KEY", "");
+  vi.stubEnv("OPENAI_API_KEY", "");
 });
+afterEach(() => vi.unstubAllGlobals());
 
 /** Usa PostgreSQL embebido, o el servidor de TEST_DATABASE_URL (debe ser una base vacía y desechable). */
 async function postgresUrl(): Promise<{ url: string; stop: () => Promise<void> }> {
@@ -73,6 +90,14 @@ async function postgresUrl(): Promise<{ url: string; stop: () => Promise<void> }
   };
 }
 
+async function openTestDb(config: Parameters<typeof openDb>[0]) {
+  if (!config.DATABASE_URL || process.env.TEST_DATABASE_URL) return openDb(config);
+  // PGlite comparte la misma conexión entre sockets. El servidor real mantiene su pool habitual.
+  const db = openPostgres(config.DATABASE_URL, 1);
+  await migrate(db);
+  return db;
+}
+
 describe.each(["sqlite", "postgres"] as const)("API de aprendizaje en %s", (kind) => {
   let config: { DATABASE_URL?: string; SQLITE_PATH?: string };
   let stop = async () => {};
@@ -82,13 +107,16 @@ describe.each(["sqlite", "postgres"] as const)("API de aprendizaje en %s", (kind
       config = { DATABASE_URL: server.url };
       stop = server.stop;
     } else config = { SQLITE_PATH: join(folder, "nueva", "prueba.db") };
-    shared.cogniflowDb = openDb(config);
+    shared.cogniflowDb = openTestDb(config);
     expect((await shared.cogniflowDb).kind).toBe(kind);
   }, 30_000);
   afterAll(async () => {
     await (await shared.cogniflowDb)?.close();
     shared.cogniflowDb = undefined;
     await stop();
+  });
+  beforeEach(async () => {
+    await signup();
   });
 
   it("responde 400 ante JSON o campos inválidos", async () => {
@@ -122,7 +150,7 @@ describe.each(["sqlite", "postgres"] as const)("API de aprendizaje en %s", (kind
 
     // Reabrir la base equivale a reiniciar el servidor.
     await (await shared.cogniflowDb!).close();
-    shared.cogniflowDb = openDb(config);
+    shared.cogniflowDb = openTestDb(config);
     expect(pendiente(await load(sessionId)).score).toBeCloseTo(0.65);
     expect((await progress()).evidence).toHaveLength(1);
   });
@@ -145,11 +173,87 @@ describe.each(["sqlite", "postgres"] as const)("API de aprendizaje en %s", (kind
     const read = () => readSession(new Request("http://localhost"), { params: Promise.resolve({ id: sessionId }) });
     for (const visitor of ["sin cookie", "otra persona"]) {
       jar.clear();
-      if (visitor === "otra persona") await start();
-      expect((await read()).status).toBe(404);
-      expect((await submit(sessionId, diagnostic[0].id, "a")).status).toBe(404);
-      expect((await postTurn(post({ sessionId, turnId: uuid() }))).status).toBe(404);
+      if (visitor === "otra persona") await signup();
+      const status = visitor === "otra persona" ? 404 : 401;
+      expect((await read()).status).toBe(status);
+      expect((await submit(sessionId, diagnostic[0].id, "a")).status).toBe(status);
+      expect((await postTurn(post({ sessionId, turnId: uuid() }))).status).toBe(status);
     }
+  });
+
+  it("exige una sesión para crear datos y rechaza cambios desde otro origen", async () => {
+    const crossSite = post({ action: "logout" });
+    crossSite.headers.set("Origin", "https://ajeno.example");
+    expect((await postAccount(crossSite)).status).toBe(403);
+    jar.clear();
+    expect((await createSession(post({ goal: "Derivadas", language: "es" }))).status).toBe(401);
+    expect((await getProgress()).status).toBe(401);
+  });
+
+  it("migra el progreso antiguo a la cuenta y lo conserva al volver a entrar", async () => {
+    jar.clear();
+    const legacy = uuid();
+    const { sessionId } = await createStoredSession(legacy, { goal: "Derivadas", language: "es" });
+    jar.set("cogniflow-learner", legacy);
+    const email = await signup();
+    expect(jar.has("cogniflow-learner")).toBe(false);
+    expect((await load(sessionId)).id).toBe(sessionId);
+    expect((await postAccount(post({ action: "preferences", language: "en", showReasons: false }))).status).toBe(200);
+    const oldToken = jar.get("cogniflow-session")!;
+    await postAccount(post({ action: "logout" }));
+    jar.set("cogniflow-session", oldToken);
+    expect(await (await getAccount()).json()).toEqual({ state: null });
+    expect((await postAccount(post({ action: "login", email, password: "contraseña incorrecta" }))).status).toBe(401);
+    expect((await postAccount(post({ action: "login", email, password }))).status).toBe(200);
+    expect((await load(sessionId)).id).toBe(sessionId);
+    expect(await (await getAccount()).json()).toMatchObject({
+      state: { account: { email }, preferences: { language: "en", showReasons: false } },
+    });
+    jar.clear();
+    jar.set("cogniflow-learner", legacy);
+    await signup();
+    expect(await getIdentity()).not.toMatchObject({ learnerId: legacy });
+  });
+
+  it("reanuda el diagnóstico pendiente y completa el onboarding de la sesión propia", async () => {
+    const input = { goal: "Derivadas", language: "es", minutes: 10, onboarding: { level: "basico" } };
+    const { sessionId, diagnostic }: CreateSessionResult = await (await createSession(post(input))).json();
+    const [question] = diagnostic;
+    expect((await submit(sessionId, question.id, answerTo(question.question))).status).toBe(200);
+    const { learnerId } = (await getIdentity())!;
+    expect(await getOnboardingDraft(learnerId)).toMatchObject({ sessionId, level: "basico", diagnostic: diagnostic.slice(1) });
+    expect(await (await createSession(post(input))).json()).toMatchObject({ sessionId, diagnostic: diagnostic.slice(1) });
+    expect((await postAccount(post({ action: "finishOnboarding", sessionId: uuid() }))).status).toBe(404);
+    expect(await (await postAccount(post({ action: "finishOnboarding", sessionId }))).json()).toMatchObject({
+      state: { account: { onboarded: true } },
+    });
+    expect(await getOnboardingDraft(learnerId)).toBeNull();
+  });
+
+  it("envía un enlace de un solo uso y revoca sesiones al cambiar la contraseña", async () => {
+    vi.stubEnv("APP_URL", "https://cogniflow.example");
+    vi.stubEnv("RESET_EMAIL_FROM", "CogniFlow <cuentas@example.com>");
+    vi.stubEnv("RESEND_API_KEY", "test");
+    const send = vi.fn<typeof fetch>(async () => new Response(null, { status: 200 }));
+    vi.stubGlobal("fetch", send);
+    const { state } = await (await getAccount()).json();
+    const { email } = state.account;
+    const recover = (address: string) => postAccount(post({ action: "recover", email: address }));
+    const found = await recover(email);
+    const missing = await recover("no-registrado@example.com");
+    expect(await found.json()).toEqual(await missing.json());
+    expect(send).toHaveBeenCalledTimes(1);
+    const mail = JSON.parse(String(send.mock.calls[0][1]?.body));
+    const url = new URL(mail.text.match(/https:\/\/[^\s]+/)[0]);
+    expect(url.origin + url.pathname).toBe("https://cogniflow.example/recover/reset");
+    const token = new URLSearchParams(url.hash.slice(1)).get("token");
+    const replacement = "contraseña nueva de prueba";
+    const reset = () => postAccount(post({ action: "reset", token, password: replacement }));
+    expect((await reset()).status).toBe(200);
+    expect((await reset()).status).toBe(400);
+    expect((await getProgress()).status).toBe(401);
+    expect((await postAccount(post({ action: "login", email, password }))).status).toBe(401);
+    expect((await postAccount(post({ action: "login", email, password: replacement }))).status).toBe(200);
   });
 
   it("rechaza acciones que no corresponden a la actividad", async () => {
@@ -205,11 +309,29 @@ describe.each(["sqlite", "postgres"] as const)("API de aprendizaje en %s", (kind
     const run = async (provider: TutorProvider, text?: string) => {
       const { sessionId } = await start();
       const controller = new AbortController();
-      const events = await startTurn([...jar.values()][0], { sessionId, turnId: uuid(), text }, controller.signal, provider);
+      const { learnerId } = (await getIdentity())!;
+      const events = await startTurn(learnerId, { sessionId, turnId: uuid(), text }, controller.signal, provider);
       const partials: string[] = [];
       const result = await readTurn(streamEvents(events, controller), (partial) => partials.push(partial.text));
       return { sessionId, partials, result };
     };
+
+    it("usa OpenAI desde la ruta autenticada cuando se configura la clave", async () => {
+      vi.stubEnv("OPENAI_API_KEY", "test");
+      vi.stubEnv("OPENAI_MODEL", "gpt-5.4-mini");
+      const content = JSON.stringify({ text: "Aprendamos con un ejemplo.", blocks: [flashcard] });
+      const fetchOpenAI = vi.fn(async () => new Response([
+        `data: ${JSON.stringify({ type: "response.output_text.delta", delta: content })}\n\n`,
+        'data: {"type":"response.completed"}\n\n',
+      ].join(""), { headers: { "Content-Type": "text/event-stream" } }));
+      vi.stubGlobal("fetch", fetchOpenAI);
+      const { sessionId } = await start();
+      const result = await turn(sessionId, sessionId);
+      expect(fetchOpenAI).toHaveBeenCalledTimes(1);
+      expect(result.message).toMatchObject({ text: "Aprendamos con un ejemplo.", origin: "model" });
+      expect(result.message.presentation?.blocks.map(({ type }) => type)).toEqual(["flashcard", "quiz"]);
+      expect((await load(sessionId)).messages.at(-1)).toEqual(result.message);
+    });
 
     it("transmite el texto, guarda los bloques y añade la pregunta revisada", async () => {
       const { sessionId, partials, result } = await run({
@@ -244,6 +366,26 @@ describe.each(["sqlite", "postgres"] as const)("API de aprendizaje en %s", (kind
       expect(result.message.origin).toBe("curated");
       expect(result.message.text).not.toContain("A medias");
       expect(result.message.text).toContain("no está disponible");
+    });
+
+    it("descarta una respuesta cancelada y guarda el mensaje del estudiante", async () => {
+      const { sessionId } = await start();
+      const { learnerId } = (await getIdentity())!;
+      const controller = new AbortController();
+      const input = { sessionId, turnId: uuid(), text: "¿Cómo empiezo?" };
+      const events = await startTurn(learnerId, input, controller.signal, {
+        async *streamTurn() {
+          yield { type: "text", delta: "A medias" };
+        },
+      });
+      const reader = streamEvents(events, controller).body!.getReader();
+      expect(new TextDecoder().decode((await reader.read()).value)).toContain("A medias");
+      await reader.cancel();
+      const { messages } = await load(sessionId);
+      expect(messages.map(({ role, text }) => ({ role, text }))).toEqual([
+        { role: "user", text: "Comprender el descenso del gradiente" },
+        { role: "user", text: input.text },
+      ]);
     });
   });
 });
