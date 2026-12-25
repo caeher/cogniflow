@@ -1,0 +1,46 @@
+"use client";
+
+import { Button, Card, CardContent, DescriptionList, Stepper } from "ues-ui";
+import { isDemo } from "@/lib/client";
+import { levels } from "@/lib/demo/onboarding";
+import type { Concept, Plan } from "@/lib/learning/types";
+import { StepHeading } from "./step-heading";
+
+type Props = { goal: string; level: string; concepts: Concept[]; plan: Plan | null; onFinish: () => void };
+
+const stepStatus = { done: "complete", current: "current", pending: "upcoming" } as const;
+
+export function ResultStep({ goal, level, concepts, plan, onFinish }: Props) {
+  const title = (slug: string) => concepts.find((concept) => concept.slug === slug)?.title ?? slug;
+
+  return (
+    <div className="grid gap-6">
+      <StepHeading
+        title={plan ? `Empezarás por: ${title(plan.nextConcept)}` : "Todo listo para empezar"}
+        description="Tu ruta irá cambiando según cómo respondas."
+      />
+      <DescriptionList
+        columns={1}
+        items={[
+          { term: "Objetivo", description: goal },
+          { term: "Nivel que indicaste", description: levels.find(({ value }) => value === level)?.label },
+        ]}
+      />
+      {plan && (
+        <>
+          <Card>
+            <CardContent>
+              <Stepper steps={plan.steps.map(({ concept, status }) => ({ label: title(concept), status: stepStatus[status] }))} />
+            </CardContent>
+          </Card>
+          <p className="text-sm text-muted-foreground">
+            {isDemo ? "Ruta de ejemplo: es la misma para cualquier tema, nivel o respuesta." : plan.reason}
+          </p>
+        </>
+      )}
+      <div>
+        <Button onClick={onFinish}>Empezar a aprender</Button>
+      </div>
+    </div>
+  );
+}
