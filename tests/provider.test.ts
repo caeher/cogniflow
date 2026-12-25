@@ -1,0 +1,74 @@
+// @vitest-environment node
+import Anthropic from "@anthropic-ai/sdk";
+import { describe, expect, it, vi } from "vitest";
+import type { TutorContext } from "@/lib/ai/prompts";
+import { createProvider, InvalidOutputError, type TutorChunk } from "@/lib/ai/provider";
+
+const context = { task: "lesson", objective: "Derivadas" } as TutorContext;
+
+/** Simula la API: cada texto de `deltas` llega en un fragmento propio; `null` abre otro bloque de texto. */
+function fakeProvider(deltas: (string | null)[], stopReason = "end_turn") {
+  const request = vi.fn();
+  const open = { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } };
+  const events = [
+    open,
+    ...deltas.map((text) => (text === null ? open : { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } })),
+    { type: "message_delta", delta: { stop_reason: stopReason }, usage: { output_tokens: 1 } },
+    { type: "message_stop" },
+  ];
+  const fetch = async (_url: unknown, init?: RequestInit) => {
+    request(JSON.parse(String(init?.body)));
+    const body = events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join("");
+    return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
+  };
+  return { request, provider: createProvider(new Anthropic({ apiKey: "prueba", fetch, maxRetries: 0 }), "claude-opus-5-6") };
+}
+
+async function collect(provider: ReturnType<typeof fakeProvider>["provider"]) {
+  const chunks: TutorChunk[] = [];
+  for await (const chunk of provider.streamTurn(context, new AbortController().signal)) chunks.push(chunk);
+  return chunks;
+}
+const slices = (text: string, size: number) => text.match(new RegExp(`[\\s\\S]{1,${size}}`, "g"))!;
+const textOf = (chunks: TutorChunk[]) => chunks.map((chunk) => (chunk.type === "text" ? chunk.delta : "")).join("");
+
+const text = 'Línea 1\n\n$$\\frac{a}{b}$$ y "comillas" con ñ';
+const card = { type: "flashcard", front: "¿f′(x²)?", back: "2x" };
+const chart = { type: "chart", title: "T", xLabel: "x", yLabel: "y", labels: ["a", "b"], values: [1, 2.5] };
+
+describe("proveedor del tutor", () => {
+  it.each([1, 3, 1000])("reconstruye texto y bloques con fragmentos de %s caracteres", async (size) => {
+    const { provider } = fakeProvider(slices(JSON.stringify({ text, blocks: [card, chart] }), size));
+    const chunks = await collect(provider);
+    expect(textOf(chunks)).toBe(text);
+    expect(chunks.filter(({ type }) => type === "block")).toEqual([{ type: "block", block: card }, { type: "block", block: chart }]);
+  });
+
+  it("descarta los bloques que no cumplen el esquema y limita su número", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const broken = { ...chart, values: [1] };
+    const { provider } = fakeProvider([JSON.stringify({ text, blocks: [broken, card, card, card] })]);
+    expect((await collect(provider)).filter(({ type }) => type === "block")).toHaveLength(2);
+  });
+
+  it("empieza de cero si interviene el modelo de respaldo", async () => {
+    const { provider } = fakeProvider(['{"text":"Rechaz', null, '{"text":"Bien","blocks":[]}']);
+    const chunks = await collect(provider);
+    expect(textOf(chunks.slice(chunks.findIndex(({ type }) => type === "reset")))).toBe("Bien");
+  });
+
+  it.each(["max_tokens", "refusal", "schema_enforcement_failed"])("no acepta una respuesta con stop_reason %s", async (reason) => {
+    const { provider } = fakeProvider([JSON.stringify({ text, blocks: [] })], reason);
+    await expect(collect(provider)).rejects.toThrow(InvalidOutputError);
+  });
+
+  it("pide salida estructurada sin ofrecer quizzes", async () => {
+    const { provider, request } = fakeProvider([JSON.stringify({ text, blocks: [] })]);
+    await collect(provider);
+    const body = request.mock.calls[0][0];
+    expect(body).toMatchObject({ stream: true, output_config: { effort: "low", format: { type: "json_schema" } } });
+    const schema = JSON.stringify(body.output_config.format.schema);
+    expect(schema).toContain("flashcard");
+    expect(schema).not.toContain("quiz");
+  });
+});
