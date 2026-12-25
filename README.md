@@ -2,7 +2,7 @@
 
 Motor de aprendizaje adaptativo: detecta prerrequisitos, propone actividades y ajusta la ruta según las respuestas.
 
-**Estado:** recorrido funcional de extremo a extremo: diagnóstico, ruta adaptativa, tutor con respuestas en streaming y progreso guardado. El acceso de usuarios sigue siendo simulado.
+Incluye cuentas con contraseña, diagnóstico, ruta adaptativa, tutor con respuestas en streaming y progreso asociado a cada cuenta.
 
 ## Inicio rápido
 
@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-Abre http://localhost:3000. Funciona sin configurar nada: guarda los datos en `data/cogniflow.db` y usa lecciones preparadas.
+Abre http://localhost:3000 y crea una cuenta. Sin servicios externos, los datos se guardan en `data/cogniflow.db` y el tutor ofrece lecciones preparadas.
 
 ### Configuración
 
@@ -21,9 +21,20 @@ Copia `.env.example` a `.env.local`. Todas las variables son opcionales.
 |---|---|---|
 | `DATABASE_URL` | PostgreSQL (`postgres://…`) | Se usa SQLite |
 | `SQLITE_PATH` | Archivo de SQLite | `data/cogniflow.db` |
-| `LLM_API_KEY` | Clave de la API de Claude para el tutor | Lecciones preparadas, marcadas como tales |
-| `LLM_MODEL` | Modelo del tutor | `claude-opus-5-6` |
-| `NEXT_PUBLIC_LEARNING_BACKEND` | `demo` muestra los perfiles A y B sin guardar nada | Se usa la API |
+| `OPENAI_API_KEY` | Clave del proyecto de OpenAI, solo en el servidor | Se usa Claude si está configurado. En otro caso, lecciones preparadas |
+| `OPENAI_MODEL` | Modelo de OpenAI compatible con Responses, streaming y salidas estructuradas | `gpt-5.4-mini` |
+| `LLM_API_KEY` | Clave de Claude para instalaciones existentes | Lecciones preparadas si tampoco hay clave de OpenAI |
+| `LLM_MODEL` | Modelo de Claude | `claude-opus-5-6` |
+| `RESEND_API_KEY` | Clave de Resend | Recuperación por correo deshabilitada |
+| `RESET_EMAIL_FROM` | Remitente autorizado en Resend, por ejemplo `CogniFlow <cuentas@ejemplo.com>` | Recuperación por correo deshabilitada |
+| `APP_URL` | URL pública que usarán los enlaces de recuperación. En desarrollo local usa `http://localhost:3000` | Recuperación por correo deshabilitada |
+| `NEXT_PUBLIC_LEARNING_BACKEND` | `demo` muestra los perfiles A y B y simula el acceso | Se usan la API y las cuentas reales |
+
+Para activar el tutor, configura `OPENAI_API_KEY` en `.env.local` y reinicia el servidor. La integración usa [OpenAI Responses](https://developers.openai.com/api/docs/guides/streaming-responses) con JSON estructurado y `store: false`. El modelo recibe el contexto pedagógico de la sesión y el historial reciente. La corrección y el cálculo de dominio se ejecutan en CogniFlow.
+
+Para activar el restablecimiento de contraseña, configura las tres variables del correo. Los enlaces caducan a los 30 minutos, se pueden usar una vez y el cambio de contraseña cierra las sesiones abiertas de la cuenta.
+
+Al crear por primera vez una cuenta real desde un navegador con progreso de la versión anterior, CogniFlow vincula ese progreso a la cuenta nueva. Las contraseñas del acceso simulado eran de ejemplo. Quienes usaban ese acceso deben registrarse.
 
 Las tablas se crean al recibir la primera petición. Si `DATABASE_URL` está definida pero PostgreSQL no responde, la API devuelve un error: no cambia a SQLite, para no repartir los datos entre dos bases.
 
@@ -31,7 +42,7 @@ SQLite necesita un disco persistente. En plataformas sin él, como Vercel, usa P
 
 | Comando | Uso |
 |---|---|
-| `npm test` | Pruebas. Las del servidor se ejecutan en SQLite y en PostgreSQL embebido (PGlite) |
+| `npm test` | Pruebas. Las del servidor se ejecutan en SQLite y en PostgreSQL embebido (PGlite con una conexión) |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | Tipos |
 | `npm run build` | Compilación de producción |
@@ -40,12 +51,13 @@ SQLite necesita un disco persistente. En plataformas sin él, como Vercel, usa P
 
 ```text
 Pantallas (src/app) y componentes (src/components)
-  ├─ lecturas ─→ lib/learning/queries ─→ orchestrator  o  demo/fixtures
+  ├─ lecturas ─→ lib/client/server ─→ orchestrator  o  demo/fixtures
   └─ acciones ─→ lib/client ─→ http-client ─→ /api/learning/*  (o demo-client)
-                                                   └─→ orchestrator
-                                                        ├─ mastery, prerequisites, questions
-                                                        ├─ ai/provider ─→ API de Claude
-                                                        └─ db ─→ PostgreSQL o SQLite
+                                              ├─→ auth ─→ cuentas, sesiones y correo de recuperación
+                                              └─→ orchestrator
+                                                    ├─ mastery, prerequisites, questions
+                                                    ├─ ai/provider ─→ OpenAI Responses o Claude
+                                                    └─ db ─→ PostgreSQL o SQLite
 ```
 
 | Ruta | Contenido |
@@ -59,7 +71,7 @@ Pantallas (src/app) y componentes (src/components)
 | `src/lib/learning/questions.ts` | Preguntas, respuestas y lecciones revisadas (solo servidor) |
 | `src/lib/ai` | Prompt, formato de salida y proveedor LLM |
 | `src/lib/db` | Conexión y migraciones |
-| `src/app/api/learning` | `sessions`, `turns`, `events` y `progress` |
+| `src/app/api/learning` | `account`, `sessions`, `turns`, `events` y `progress` |
 
 ### Generative UI
 
@@ -79,10 +91,8 @@ El modelo puede generar `flashcard`, `gradient` y `chart`. No escribe preguntas 
 - El catálogo cubre 8 conceptos con 4 preguntas cada uno. Un objetivo ajeno a ellos empieza por la ruta del descenso del gradiente, y el tutor lo avisa.
 - Las preguntas y las lecciones preparadas están solo en español. En una sesión en inglés, solo el texto del modelo cambia de idioma.
 - El dominio estimado sigue una regla heurística propuesta, sin validación psicométrica.
-- La cuenta es simulada (`src/lib/account.ts`): acepta cualquier correo y contraseña, y no protege las rutas. `error@ejemplo.com` muestra el error de acceso.
-- Los datos pertenecen al navegador, mediante una cookie `httpOnly`, y no a la cuenta. Quien comparta navegador comparte progreso; borrar las cookies lo pierde.
-- El límite de turnos es por navegador, así que no evita el abuso. Antes de publicar con una clave real hace falta autenticación y un límite de gasto en el proveedor.
-- El nivel declarado en el onboarding no influye en la ruta.
+- Los turnos se limitan por cuenta. Un despliegue público puede aplicar además un límite de gasto en el proyecto del proveedor.
+- El nivel que declara la persona orienta al tutor. La ruta se ajusta a las respuestas evaluadas.
 
 ## Créditos
 
