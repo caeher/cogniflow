@@ -1,0 +1,36 @@
+"use client";
+
+import { Alert, AlertDescription } from "ues-ui";
+import { DataChart } from "@/components/activities/chart";
+import { Explanation } from "@/components/activities/explanation";
+import { Flashcard } from "@/components/activities/flashcard";
+import { GradientSimulator } from "@/components/activities/gradient";
+import { Quiz } from "@/components/activities/quiz";
+import type { OnLearningEvent } from "@/components/activities/types";
+import { blockSchema } from "@/lib/genui/schema";
+
+type Props = { block: unknown; onEvent: OnLearningEvent };
+
+/** Única puerta entre los datos generados y React: valida y monta solo tipos conocidos. */
+export function ActivityRenderer({ block, onEvent }: Props) {
+  const parsed = blockSchema.safeParse(block);
+  if (!parsed.success) {
+    return (
+      <Alert variant="warning">
+        <AlertDescription>No pudimos mostrar esta actividad. Puedes seguir con el resto de la sesión.</AlertDescription>
+      </Alert>
+    );
+  }
+  switch (parsed.data.type) {
+    case "explanation":
+      return <Explanation block={parsed.data} />;
+    case "quiz":
+      return <Quiz block={parsed.data} onEvent={onEvent} />;
+    case "flashcard":
+      return <Flashcard block={parsed.data} onEvent={onEvent} />;
+    case "gradient":
+      return <GradientSimulator block={parsed.data} onEvent={onEvent} />;
+    case "chart":
+      return <DataChart block={parsed.data} />;
+  }
+}
