@@ -1,0 +1,13 @@
+import type { Block } from "@/lib/genui/schema";
+import type { CreateSessionInput, CreateSessionResult, EventResult, LearningAction, TurnInput, TurnResult } from "@/lib/learning/contracts";
+
+/** Turno a medio generar: el texto recibido y los bloques ya completos. */
+export type PartialTurn = { text: string; blocks: Block[] };
+
+/** Lo único que la interfaz conoce del backend. */
+export interface LearningClient {
+  createSession(input: CreateSessionInput): Promise<CreateSessionResult>;
+  sendEvent(sessionId: string, action: LearningAction): Promise<EventResult>;
+  /** Llama a `onProgress` mientras llega la respuesta y termina con el turno guardado. */
+  sendTurn(input: TurnInput, onProgress: (partial: PartialTurn) => void, signal: AbortSignal): Promise<TurnResult>;
+}
