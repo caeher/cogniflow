@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ConceptMap } from "@/components/learning/graph";
 import { SessionHeader } from "@/components/learning/session-header";
-import { getGraph, getSession } from "@/lib/learning/queries";
+import { getGraph, getSession } from "@/lib/client/server";
 
 export const metadata: Metadata = { title: "Mapa de conceptos" };
 

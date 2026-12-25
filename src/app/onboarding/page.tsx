@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { OnboardingFlow } from "@/components/onboarding/onboarding-flow";
-import { getDemoPlan, getGraph } from "@/lib/learning/queries";
+import { getDemoPlan, getGraph, getOnboardingDraft } from "@/lib/client/server";
 
 export const metadata: Metadata = { title: "Primeros pasos" };
 
-export default function OnboardingPage() {
-  return <OnboardingFlow concepts={getGraph().concepts} plan={getDemoPlan()} />;
+export default async function OnboardingPage() {
+  return <OnboardingFlow concepts={getGraph().concepts} plan={getDemoPlan()} draft={await getOnboardingDraft()} />;
 }

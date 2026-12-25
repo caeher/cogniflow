@@ -19,9 +19,9 @@ describe("portada", () => {
 
   it("lleva a la aplicación a quien ya entró", async () => {
     render(<LandingPage />);
-    await act(() => signUp("Ana", "ana@ejemplo.com"));
+    await act(() => signUp("Ana", "ana@ejemplo.com", "inventada1"));
     expect(hrefs("Terminar el registro")[0]).toBe("/onboarding");
-    act(() => completeOnboarding());
+    await act(() => completeOnboarding("demo-a"));
     expect(hrefs("Seguir aprendiendo")[0]).toBe("/learn");
     expect(screen.queryByRole("link", { name: "Crear cuenta" })).toBeNull();
   });

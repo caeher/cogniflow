@@ -1,6 +1,6 @@
 import { AccountGate } from "@/components/auth/account-gate";
 import { AppShell } from "@/components/layout/app-shell";
-import { getSessions } from "@/lib/learning/queries";
+import { getSessions } from "@/lib/client/server";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   return (

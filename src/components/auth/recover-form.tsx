@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Button, EmailField } from "ues-ui";
 import { z } from "zod";
 import { requestPasswordReset } from "@/lib/account";
+import { isDemo } from "@/lib/client";
 import { AuthForm, emailRule } from "./auth-form";
 import { AuthLink } from "./auth-link";
 
@@ -29,7 +30,7 @@ export function RecoverForm() {
         <Button variant="ghost" onClick={() => setSentTo(undefined)}>
           Usar otro correo
         </Button>
-        <p className="text-sm text-muted-foreground">Pantalla de ejemplo: no se ha enviado ningún correo.</p>
+        {isDemo && <p className="text-sm text-muted-foreground">Envío de ejemplo.</p>}
       </div>
     );
   }
@@ -42,7 +43,7 @@ export function RecoverForm() {
       pendingLabel="Enviando…"
       schema={schema}
       onSubmit={async ({ email }) => {
-        await requestPasswordReset();
+        await requestPasswordReset(email);
         setSentTo(email);
       }}
       footer={

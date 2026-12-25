@@ -4,43 +4,52 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Diagnostic } from "@/components/learning/diagnostic";
 import { completeOnboarding, useAccount } from "@/lib/account";
-import { learningClient } from "@/lib/client";
-import type { CreateSessionInput, CreateSessionResult } from "@/lib/learning/contracts";
+import { isDemo, learningClient } from "@/lib/client";
+import { declaredLevel, type CreateSessionInput, type CreateSessionResult, type OnboardingDraft } from "@/lib/learning/contracts";
 import type { Concept, Plan } from "@/lib/learning/types";
 import { usePreferences } from "@/lib/preferences";
 import { LevelStep, type LevelAnswers } from "./level-step";
 import { ResultStep } from "./result-step";
 import { StepsPanel } from "./steps-panel";
-import { TopicStep, type TopicAnswers } from "./topic-step";
+import { restoreTopic, TopicStep } from "./topic-step";
 
-export function OnboardingFlow({ concepts, plan }: { concepts: Concept[]; plan: Plan | null }) {
+export function OnboardingFlow({ concepts, plan, draft }: { concepts: Concept[]; plan: Plan | null; draft?: OnboardingDraft | null }) {
   const router = useRouter();
   const { account } = useAccount();
   const { language } = usePreferences();
-  const [step, setStep] = useState(0);
-  const [topic, setTopic] = useState<TopicAnswers>({ topicId: "", custom: "", goal: "" });
-  const [level, setLevel] = useState<LevelAnswers>({ level: "", minutes: "20" });
-  const [session, setSession] = useState<CreateSessionResult & { key: string }>();
-  const [route, setRoute] = useState(plan);
+  const [step, setStep] = useState(draft ? (draft.diagnostic.length ? 2 : 3) : 0);
+  const [topic, setTopic] = useState(() => restoreTopic(draft?.goal));
+  const [level, setLevel] = useState<LevelAnswers>({ level: draft?.level ?? "", minutes: String(draft?.minutes ?? 20) });
+  const [session, setSession] = useState<CreateSessionResult & { key: string } | undefined>(() => draft ? {
+    ...draft,
+    key: JSON.stringify({ goal: draft.goal, language: draft.language, minutes: draft.minutes ?? 20, onboarding: { level: draft.level } }),
+  } : undefined);
+  const [route, setRoute] = useState(draft?.plan ?? plan);
+  const [finishStatus, setFinishStatus] = useState<"idle" | "saving" | "error">("idle");
 
   /** Crea la sesión con las respuestas. Si falla, LevelStep muestra el error y conserva lo elegido. */
   async function startDiagnostic() {
     const minutes = Number(level.minutes) as CreateSessionInput["minutes"];
-    const input: CreateSessionInput = { goal: topic.goal, language, minutes };
+    const input: CreateSessionInput = { goal: topic.goal, language, minutes, onboarding: { level: declaredLevel.parse(level.level) } };
     const key = JSON.stringify(input);
     // Volver atrás sin cambiar nada conserva la sesión en vez de crear otra.
-    if (session?.key !== key) {
-      const created = await learningClient.createSession(input);
-      setSession({ ...created, key });
-      setRoute(created.plan ?? plan);
-    }
-    setStep(2);
+    const chosen = session?.key === key ? session : { ...await learningClient.createSession(input), key };
+    setSession(chosen);
+    setRoute(chosen.plan ?? plan);
+    setStep(chosen.diagnostic.length ? 2 : 3);
   }
 
-  function finish() {
+  async function finish() {
     if (!session) return;
-    completeOnboarding();
-    router.push(`/learn/${session.sessionId}`);
+    setFinishStatus("saving");
+    try {
+      await completeOnboarding(session.sessionId);
+      const destination = `/learn/${session.sessionId}`;
+      if (isDemo) router.push(destination);
+      else window.location.replace(destination);
+    } catch {
+      setFinishStatus("error");
+    }
   }
 
   return (
@@ -62,7 +71,7 @@ export function OnboardingFlow({ concepts, plan }: { concepts: Concept[]; plan: 
               }}
             />
           )}
-          {step === 3 && <ResultStep goal={topic.goal} level={level.level} concepts={concepts} plan={route} onFinish={finish} />}
+          {step === 3 && <ResultStep goal={topic.goal} level={level.level} concepts={concepts} plan={route} status={finishStatus} onFinish={() => void finish()} />}
         </div>
       </main>
     </>

@@ -22,7 +22,7 @@ import {
 } from "ues-ui";
 import { MasteryChart } from "@/components/learning/mastery-chart";
 import { formatDate, formatScore, masteryLabels, resultLabels } from "@/lib/format";
-import { getDemoSessions, getGraph, getProgress } from "@/lib/learning/queries";
+import { getDemoSessions, getGraph, getProgress } from "@/lib/client/server";
 
 export const metadata: Metadata = { title: "Progreso" };
 

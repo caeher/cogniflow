@@ -3,14 +3,15 @@
 import { EmailField, PasswordField, TextField } from "ues-ui";
 import { z } from "zod";
 import { signUp } from "@/lib/account";
-import { AuthForm, emailRule } from "./auth-form";
+import { isDemo } from "@/lib/client";
+import { AuthForm, emailRule, newPasswordRule } from "./auth-form";
 import { AuthLink } from "./auth-link";
 
 const schema = z
   .object({
     name: z.string().trim().min(2, "Escribe tu nombre.").max(80, "Usa 80 caracteres como máximo."),
     email: emailRule,
-    password: z.string().min(8, "Usa 8 caracteres como mínimo."),
+    password: newPasswordRule,
     repeat: z.string().min(1, "Repite la contraseña."),
   })
   .refine(({ password, repeat }) => password === repeat, {
@@ -26,12 +27,13 @@ export function SignupForm() {
       submitLabel="Crear cuenta"
       pendingLabel="Creando…"
       schema={schema}
-      // Al registrarse, AccountGate lleva al onboarding.
-      onSubmit={({ name, email }) => signUp(name, email)}
+      onSubmit={({ name, email, password }) => signUp(name, email, password)}
       footer={
-        <p className="text-sm text-muted-foreground">
-          Registro de ejemplo: el nombre y el correo se guardan solo en este navegador. No uses una contraseña real.
-        </p>
+        isDemo && (
+          <p className="text-sm text-muted-foreground">
+            El registro de ejemplo guarda tu nombre y correo en este navegador. Usa una contraseña inventada.
+          </p>
+        )
       }
     >
       {(errors) => (

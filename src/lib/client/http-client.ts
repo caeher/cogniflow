@@ -1,5 +1,6 @@
 import type { CreateSessionResult, EventResult, TurnEvent, TurnResult } from "@/lib/learning/contracts";
-import type { LearningClient, PartialTurn } from "./types";
+import type { AccountState } from "@/lib/learning/account-contracts";
+import { LearningClientError, type LearningClient, type PartialTurn } from "./types";
 
 async function post(path: string, body: unknown, signal?: AbortSignal): Promise<Response> {
   const response = await fetch(`/api/learning/${path}`, {
@@ -8,13 +9,18 @@ async function post(path: string, body: unknown, signal?: AbortSignal): Promise<
     body: JSON.stringify(body),
     signal,
   });
-  if (!response.ok) throw new Error(`La API respondió ${response.status}`);
+  if (!response.ok) {
+    const result = await response.json().catch(() => null);
+    const message = typeof result?.error === "string" ? result.error : "No pudimos completar la solicitud.";
+    throw new LearningClientError(response.status, message);
+  }
   return response;
 }
 
 const postJson = async <T>(path: string, body: unknown): Promise<T> => (await post(path, body)).json();
 
 export const httpClient: LearningClient = {
+  sendAccountAction: (input) => postJson<{ state: AccountState | null }>("account", input),
   createSession: (input) => postJson<CreateSessionResult>("sessions", input),
   sendEvent: (sessionId, action) =>
     postJson<EventResult>("events", { ...action, sessionId, eventId: crypto.randomUUID() }),

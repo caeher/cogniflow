@@ -1,13 +1,12 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import type { Language } from "@/lib/learning/types";
+import { useAccountContext } from "@/lib/account";
+import { isDemo } from "@/lib/client";
+import { defaultPreferences, type Preferences } from "@/lib/learning/account-contracts";
 import { createLocalStore } from "@/lib/local-store";
 
-export type Preferences = { language: Language; showReasons: boolean };
-
 const KEY = "cogniflow-preferences";
-const defaults: Preferences = { language: "es", showReasons: true };
 function parse(raw: string | null): Preferences {
   try {
     const saved = JSON.parse(raw ?? "{}") as Partial<Preferences>;
@@ -16,17 +15,26 @@ function parse(raw: string | null): Preferences {
       showReasons: saved.showReasons !== false,
     };
   } catch {
-    return defaults;
+    return defaultPreferences;
   }
 }
 
 const store = createLocalStore(KEY, parse);
 
-export function updatePreferences(changes: Partial<Preferences>) {
+async function updateDemoPreferences(changes: Partial<Preferences>) {
   store.write({ ...store.read(), ...changes });
 }
 
-/** Preferencias guardadas en este navegador. */
+const noop = () => () => {};
+const readDefaults = () => defaultPreferences;
+
 export function usePreferences(): Preferences {
-  return useSyncExternalStore(store.subscribe, store.read, () => defaults);
+  const { state } = useAccountContext();
+  const local = useSyncExternalStore(isDemo ? store.subscribe : noop, isDemo ? store.read : readDefaults, readDefaults);
+  return isDemo ? local : state?.preferences ?? defaultPreferences;
+}
+
+export function useUpdatePreferences() {
+  const { updatePreferences } = useAccountContext();
+  return isDemo ? updateDemoPreferences : updatePreferences;
 }

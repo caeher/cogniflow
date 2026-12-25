@@ -3,10 +3,11 @@
 import { EmailField, PasswordField } from "ues-ui";
 import { z } from "zod";
 import { demoRejectedEmail, signIn } from "@/lib/account";
+import { isDemo } from "@/lib/client";
 import { AuthForm, emailRule } from "./auth-form";
 import { AuthLink } from "./auth-link";
 
-const schema = z.object({ email: emailRule, password: z.string().min(1, "Escribe tu contraseña.") });
+const schema = z.object({ email: emailRule, password: z.string().min(1, "Escribe tu contraseña.").max(128) });
 
 export function LoginForm() {
   return (
@@ -16,14 +17,15 @@ export function LoginForm() {
       submitLabel="Iniciar sesión"
       pendingLabel="Entrando…"
       schema={schema}
-      // Al entrar, AccountGate lleva a la siguiente pantalla.
-      onSubmit={async ({ email }) => {
-        if (!(await signIn(email))) return "El correo o la contraseña no coinciden. Revísalos e inténtalo de nuevo.";
+      onSubmit={async ({ email, password }) => {
+        if (!(await signIn(email, password))) return "El correo o la contraseña no coinciden. Revísalos e inténtalo de nuevo.";
       }}
       footer={
-        <p className="text-sm text-muted-foreground">
-          Acceso de ejemplo: entra con cualquier correo y contraseña inventados. Usa {demoRejectedEmail} para ver el error.
-        </p>
+        isDemo && (
+          <p className="text-sm text-muted-foreground">
+            Acceso de ejemplo. Entra con un correo y una contraseña inventados. Usa {demoRejectedEmail} para ver el error.
+          </p>
+        )
       }
     >
       {(errors) => (

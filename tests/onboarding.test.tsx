@@ -57,20 +57,20 @@ describe("acceso", () => {
   it("lleva a cada persona a su pantalla", async () => {
     render(<AccountGate allow={["ready"]}>Contenido</AccountGate>);
     expect(router.replace).toHaveBeenLastCalledWith("/login");
-    await signUp("Ana", "ana@ejemplo.com");
+    await signUp("Ana", "ana@ejemplo.com", "inventada1");
     await waitFor(() => expect(router.replace).toHaveBeenLastCalledWith("/onboarding"));
     expect(screen.queryByText("Contenido")).toBeNull();
-    signOut();
-    await signIn("ana@ejemplo.com");
+    await signOut();
+    await signIn("ana@ejemplo.com", "inventada1");
     expect(stored().account.onboarded).toBe(false);
-    await signIn("otra@ejemplo.com");
+    await signIn("otra@ejemplo.com", "inventada1");
     expect(await screen.findByText("Contenido")).toBeTruthy();
   });
 });
 
 describe("onboarding", () => {
   it("recorre los pasos, conserva lo elegido y abre la sesión", async () => {
-    await signUp("Ana", "ana@ejemplo.com");
+    await signUp("Ana", "ana@ejemplo.com", "inventada1");
     render(<OnboardingFlow concepts={concepts} plan={demoSessions[0].plan} />);
 
     await click(/Otro tema/, "radio");

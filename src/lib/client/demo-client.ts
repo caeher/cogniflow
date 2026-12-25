@@ -1,4 +1,5 @@
 import { demoDiagnostic, demoFeedback } from "@/lib/demo/fixtures";
+import { sendDemoAccountAction } from "@/lib/demo/account";
 import type { LearningClient } from "./types";
 
 function wait(ms: number, signal?: AbortSignal) {
@@ -17,6 +18,7 @@ const REPLY =
 
 /** Respuestas fijas. No evalúa, no guarda y no modifica el dominio. */
 export const demoClient: LearningClient = {
+  sendAccountAction: sendDemoAccountAction,
   async createSession() {
     await wait(400);
     return { sessionId: "demo-a", diagnostic: demoDiagnostic };

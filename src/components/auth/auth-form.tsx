@@ -3,6 +3,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Alert, AlertDescription, Button } from "ues-ui";
 import { z } from "zod";
+import { LearningClientError } from "@/lib/client";
 
 type Errors<K extends string> = Partial<Record<K, string>>;
 
@@ -42,8 +43,8 @@ export function AuthForm<K extends string>({ title, description, submitLabel, pe
     setPending(true);
     try {
       setFailure((await onSubmit(result.data)) ?? undefined);
-    } catch {
-      setFailure("No pudimos completar la solicitud. Inténtalo de nuevo.");
+    } catch (error) {
+      setFailure(error instanceof LearningClientError ? error.message : "No pudimos completar la solicitud. Inténtalo de nuevo.");
     } finally {
       setPending(false);
     }
@@ -71,4 +72,5 @@ export function AuthForm<K extends string>({ title, description, submitLabel, pe
   );
 }
 
-export const emailRule = z.string().trim().toLowerCase().pipe(z.email("Escribe un correo válido, como nombre@ejemplo.com."));
+export const emailRule = z.string().trim().toLowerCase().max(254).pipe(z.email("Escribe un correo válido, como nombre@ejemplo.com."));
+export const newPasswordRule = z.string().min(8, "Usa 8 caracteres como mínimo.").max(128, "Usa 128 caracteres como máximo.");

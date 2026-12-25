@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { SessionView } from "@/components/learning/session-view";
-import { getGraph, getSession } from "@/lib/learning/queries";
+import { getGraph, getSession } from "@/lib/client/server";
 
 type Props = { params: Promise<{ id: string }> };
 

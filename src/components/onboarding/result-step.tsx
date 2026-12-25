@@ -1,16 +1,23 @@
 "use client";
 
-import { Button, Card, CardContent, DescriptionList, Stepper } from "ues-ui";
+import { Alert, AlertDescription, Button, Card, CardContent, DescriptionList, Stepper } from "ues-ui";
 import { isDemo } from "@/lib/client";
 import { levels } from "@/lib/demo/onboarding";
 import type { Concept, Plan } from "@/lib/learning/types";
 import { StepHeading } from "./step-heading";
 
-type Props = { goal: string; level: string; concepts: Concept[]; plan: Plan | null; onFinish: () => void };
+type Props = {
+  goal: string;
+  level: string;
+  concepts: Concept[];
+  plan: Plan | null;
+  status: "idle" | "saving" | "error";
+  onFinish: () => void;
+};
 
 const stepStatus = { done: "complete", current: "current", pending: "upcoming" } as const;
 
-export function ResultStep({ goal, level, concepts, plan, onFinish }: Props) {
+export function ResultStep({ goal, level, concepts, plan, status, onFinish }: Props) {
   const title = (slug: string) => concepts.find((concept) => concept.slug === slug)?.title ?? slug;
 
   return (
@@ -38,8 +45,9 @@ export function ResultStep({ goal, level, concepts, plan, onFinish }: Props) {
           </p>
         </>
       )}
+      {status === "error" && <Alert variant="destructive"><AlertDescription>No pudimos guardar tu avance. Inténtalo de nuevo.</AlertDescription></Alert>}
       <div>
-        <Button onClick={onFinish}>Empezar a aprender</Button>
+        <Button onClick={onFinish} disabled={status === "saving"}>{status === "saving" ? "Guardando…" : "Empezar a aprender"}</Button>
       </div>
     </div>
   );

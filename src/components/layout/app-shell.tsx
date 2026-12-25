@@ -21,7 +21,7 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "ues-ui";
-import { signOut, useAccount } from "@/lib/account";
+import { useAccount, useSignOut } from "@/lib/account";
 import { isDemo } from "@/lib/client";
 import { Mark } from "./mark";
 
@@ -64,6 +64,7 @@ function AppSidebar({ sessions }: Pick<Props, "sessions">) {
   const pathname = usePathname();
   const { setOpenMobile } = useSidebar();
   const { account } = useAccount();
+  const { status, endSession } = useSignOut();
   const close = () => setOpenMobile(false);
 
   return (
@@ -123,12 +124,13 @@ function AppSidebar({ sessions }: Pick<Props, "sessions">) {
         )}
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton onClick={signOut}>
+            <SidebarMenuButton disabled={status === "pending"} onClick={() => void endSession()}>
               <LogOut />
-              <span>Cerrar sesión</span>
+              <span>{status === "pending" ? "Cerrando sesión…" : "Cerrar sesión"}</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
+        {status === "error" && <p role="alert" className="px-2 text-sm">No se pudo cerrar la sesión. Inténtalo de nuevo.</p>}
       </SidebarFooter>
     </Sidebar>
   );

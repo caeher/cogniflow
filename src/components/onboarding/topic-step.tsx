@@ -11,6 +11,11 @@ const options = [...topics, { id: OTHER, title: "Otro tema", description: "EscrÃ
 /** `goal` es el texto que recibe la sesiÃ³n: el del tema elegido o el que escriba la persona. */
 export type TopicAnswers = { topicId: string; custom: string; goal: string };
 
+export function restoreTopic(goal = ""): TopicAnswers {
+  const known = topics.find((topic) => topic.goal === goal);
+  return { topicId: known?.id ?? (goal ? OTHER : ""), custom: known ? "" : goal, goal };
+}
+
 type Props = { name?: string; value: TopicAnswers; onChange: (value: TopicAnswers) => void; onNext: () => void };
 
 export function TopicStep({ name, value, onChange, onNext }: Props) {
