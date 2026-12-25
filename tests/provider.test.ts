@@ -1,8 +1,9 @@
 // @vitest-environment node
 import Anthropic from "@anthropic-ai/sdk";
+import OpenAI from "openai";
 import { describe, expect, it, vi } from "vitest";
 import type { TutorContext } from "@/lib/ai/prompts";
-import { createProvider, InvalidOutputError, type TutorChunk } from "@/lib/ai/provider";
+import { createOpenAIProvider, createProvider, InvalidOutputError, type TutorChunk, type TutorProvider } from "@/lib/ai/provider";
 
 const context = { task: "lesson", objective: "Derivadas" } as TutorContext;
 
@@ -24,7 +25,7 @@ function fakeProvider(deltas: (string | null)[], stopReason = "end_turn") {
   return { request, provider: createProvider(new Anthropic({ apiKey: "prueba", fetch, maxRetries: 0 }), "claude-opus-5-6") };
 }
 
-async function collect(provider: ReturnType<typeof fakeProvider>["provider"]) {
+async function collect(provider: TutorProvider) {
   const chunks: TutorChunk[] = [];
   for await (const chunk of provider.streamTurn(context, new AbortController().signal)) chunks.push(chunk);
   return chunks;
@@ -70,5 +71,57 @@ describe("proveedor del tutor", () => {
     const schema = JSON.stringify(body.output_config.format.schema);
     expect(schema).toContain("flashcard");
     expect(schema).not.toContain("quiz");
+  });
+});
+
+describe("tutor con OpenAI Responses", () => {
+  function openAIProvider(deltas: string[], terminal = "response.completed") {
+    const request = vi.fn();
+    const client = new OpenAI({
+      apiKey: "test",
+      maxRetries: 0,
+      fetch: async (url, init) => {
+        request(String(url), JSON.parse(String(init?.body)));
+        const events = [
+          ...deltas.map((delta) => ({ type: "response.output_text.delta", delta })),
+          ...(terminal ? [{ type: terminal }] : []),
+        ];
+        const body = events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join("");
+        return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
+      },
+    });
+    return { provider: createOpenAIProvider(client, "gpt-5.4-mini"), request };
+  }
+
+  it("envía el contexto del tutor y transmite texto y bloques permitidos, sin IDs del modelo", async () => {
+    const quiz = { type: "quiz", question: "¿?", options: [{ id: "a", label: "a" }, { id: "b", label: "b" }] };
+    const { provider, request } = openAIProvider(slices(JSON.stringify({
+      text,
+      blocks: [{ ...card, activityId: "inventada" }, quiz, chart],
+    }), 3));
+    const chunks = await collect(provider);
+    expect(textOf(chunks)).toBe(text);
+    expect(chunks.filter(({ type }) => type === "block")).toEqual([{ type: "block", block: card }, { type: "block", block: chart }]);
+    const [url, body] = request.mock.calls[0];
+    expect(url).toBe("https://api.openai.com/v1/responses");
+    expect(body).toMatchObject({
+      model: "gpt-5.4-mini",
+      stream: true,
+      store: false,
+      input: JSON.stringify(context),
+      text: { format: { type: "json_schema", strict: true } },
+    });
+    expect(JSON.stringify(body.text.format.schema)).toContain('"anyOf"');
+    expect(JSON.stringify(body.text.format.schema)).not.toMatch(/"quiz"|"activityId"|"oneOf"/);
+  });
+
+  it.each(["response.refusal.delta", "response.incomplete", ""])("rechaza un turno sin confirmación de fin (%s)", async (terminal) => {
+    const { provider } = openAIProvider([JSON.stringify({ text, blocks: [] })], terminal);
+    await expect(collect(provider)).rejects.toThrow(InvalidOutputError);
+  });
+
+  it("rechaza JSON truncado incluso si llega un evento completed", async () => {
+    const { provider } = openAIProvider(['{"text":"Hola","blocks":[']);
+    await expect(collect(provider)).rejects.toThrow(InvalidOutputError);
   });
 });
