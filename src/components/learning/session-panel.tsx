@@ -1,9 +1,12 @@
 "use client";
 
+import { useState } from "react";
 import { AiPlan, Badge, Button, Tabs, TabsContent, TabsList, TabsTrigger } from "ues-ui";
+import { PaginationControls } from "@/components/pagination-controls";
 import { masteryLabels } from "@/lib/format";
 import { blockRegistry, blockTitle } from "@/lib/genui/registry";
 import type { Concept, Mastery, Message, Plan } from "@/lib/learning/types";
+import { pageInfo } from "@/lib/pagination";
 import { usePreferences } from "@/lib/preferences";
 import { blockAnchor } from "./chat";
 
@@ -18,6 +21,7 @@ type Props = {
 
 export function SessionPanel({ concepts, plan, mastery, messages, onQuestion, onNavigate }: Props) {
   const { showReasons } = usePreferences();
+  const [activityPage, setActivityPage] = useState(1);
   const concept = (slug: string) => concepts.find((item) => item.slug === slug);
   const statusOf = (slug: string) => masteryLabels[mastery.find((item) => item.concept === slug)?.status ?? "unknown"];
   const next = concept(plan.nextConcept);
@@ -26,6 +30,7 @@ export function SessionPanel({ concepts, plan, mastery, messages, onQuestion, on
       .map((block, index) => ({ block, anchor: blockAnchor(message.id, index) }))
       .filter(({ block }) => block.type !== "explanation"),
   );
+  const activityInfo = pageInfo(activities.length, 8, activityPage);
 
   function goTo(anchor: string) {
     onNavigate();
@@ -70,9 +75,11 @@ export function SessionPanel({ concepts, plan, mastery, messages, onQuestion, on
         />
       </TabsContent>
 
-      <TabsContent value="actividades">
+      <TabsContent value="actividades" className="grid gap-2">
+        <PaginationControls label="Paginación de actividades" info={activityInfo} onPageChange={setActivityPage} />
+        {activities.length === 0 && <p className="text-sm text-muted-foreground">Aún no hay actividades.</p>}
         <ul className="grid gap-1">
-          {activities.map(({ block, anchor }) => {
+          {activities.slice(activityInfo.offset, activityInfo.end).map(({ block, anchor }) => {
             const { icon: Icon, label } = blockRegistry[block.type];
             return (
               <li key={anchor}>
