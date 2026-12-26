@@ -1,6 +1,6 @@
 import "server-only";
 import { conceptTitle } from "./graph";
-import type { Mastery, Plan, Prerequisite } from "./types";
+import type { Concept, Language, Mastery, Plan, Prerequisite } from "./types";
 
 const directPrerequisites = (concept: string, edges: Prerequisite[]) =>
   edges.filter((edge) => edge.concept === concept).map((edge) => edge.prerequisite);
@@ -31,12 +31,12 @@ export function selectNextConcept(goal: string, edges: Prerequisite[], mastery: 
 }
 
 /** Ruta completa con el motivo de la recomendación. */
-export function buildPlan(goal: string, edges: Prerequisite[], mastery: Mastery[]): Plan {
+export function buildPlan(goal: string, edges: Prerequisite[], mastery: Mastery[], concepts?: Concept[], language: Language = "es"): Plan {
   const mastered = masteredSet(mastery);
   const nextConcept = selectNextConcept(goal, edges, mastery);
   return {
     nextConcept,
-    reason: explain(goal, nextConcept, mastery),
+    reason: explain(goal, nextConcept, mastery, (slug) => concepts?.find((item) => item.slug === slug)?.title ?? conceptTitle(slug), language),
     steps: [...orderedPrerequisites(goal, edges), goal].map((concept) => ({
       concept,
       status: concept === nextConcept ? "current" : mastered.has(concept) ? "done" : "pending",
@@ -47,15 +47,23 @@ export function buildPlan(goal: string, edges: Prerequisite[], mastery: Mastery[
 const masteredSet = (mastery: Mastery[]) =>
   new Set(mastery.filter(({ status }) => status === "provisional").map(({ concept }) => concept));
 
-function explain(goal: string, next: string, mastery: Mastery[]): string {
+function explain(goal: string, next: string, mastery: Mastery[], titleOf: (slug: string) => string, language: Language): string {
   const status = mastery.find(({ concept }) => concept === next)?.status ?? "unknown";
-  const title = conceptTitle(next);
+  const title = titleOf(next);
+  const goalTitle = titleOf(goal);
+  if (language === "en") {
+    if (next === goal) return status === "provisional"
+      ? `You have provisional mastery of “${title}”. You can review it or start another session.`
+      : `You can work on “${title}”. You have enough evidence on its prerequisites.`;
+    if (status === "reinforce") return `Your answers show that you need more practice on “${title}” to reach “${goalTitle}”.`;
+    if (status === "unknown") return `“${title}” is needed for “${goalTitle}”, and we don’t have evidence of your understanding yet.`;
+    return `You’re making progress on “${title}”. A few more correct answers will help confirm you’re ready for “${goalTitle}”.`;
+  }
   if (next === goal) {
     return status === "provisional"
       ? `Ya tienes dominio provisional en «${title}», tu objetivo. Puedes repasarlo o empezar otra sesión.`
       : `Puedes trabajar «${title}»: tienes evidencia suficiente en todo lo que requiere.`;
   }
-  const goalTitle = conceptTitle(goal);
   switch (status) {
     case "unknown":
       return `Recomendamos «${title}» porque aún no tenemos respuestas tuyas y es necesario para llegar a «${goalTitle}».`;

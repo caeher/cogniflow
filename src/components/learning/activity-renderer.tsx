@@ -5,14 +5,14 @@ import { DataChart } from "@/components/activities/chart";
 import { Explanation } from "@/components/activities/explanation";
 import { Flashcard } from "@/components/activities/flashcard";
 import { GradientSimulator } from "@/components/activities/gradient";
-import { Quiz } from "@/components/activities/quiz";
+import { Quiz, type QuizControls } from "@/components/activities/quiz";
 import type { OnLearningEvent } from "@/components/activities/types";
 import { blockSchema } from "@/lib/genui/schema";
 
-type Props = { block: unknown; onEvent: OnLearningEvent };
+type Props = { block: unknown; onEvent: OnLearningEvent; quizControls?: QuizControls };
 
 /** Única puerta entre los datos generados y React: valida y monta solo tipos conocidos. */
-export function ActivityRenderer({ block, onEvent }: Props) {
+export function ActivityRenderer({ block, onEvent, quizControls }: Props) {
   const parsed = blockSchema.safeParse(block);
   if (!parsed.success) {
     return (
@@ -25,7 +25,7 @@ export function ActivityRenderer({ block, onEvent }: Props) {
     case "explanation":
       return <Explanation block={parsed.data} />;
     case "quiz":
-      return <Quiz block={parsed.data} onEvent={onEvent} />;
+      return <Quiz block={parsed.data} onEvent={onEvent} {...quizControls} />;
     case "flashcard":
       return <Flashcard block={parsed.data} onEvent={onEvent} />;
     case "gradient":

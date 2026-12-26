@@ -1,8 +1,10 @@
 "use client";
 
 import { Alert, AlertDescription, Button, Card, CardContent, DescriptionList, Stepper } from "ues-ui";
+import { ActivityRenderer } from "@/components/learning/activity-renderer";
 import { isDemo } from "@/lib/client";
 import { levels } from "@/lib/demo/onboarding";
+import type { BlockOf } from "@/lib/genui/schema";
 import type { Concept, Plan } from "@/lib/learning/types";
 import { StepHeading } from "./step-heading";
 
@@ -11,13 +13,14 @@ type Props = {
   level: string;
   concepts: Concept[];
   plan: Plan | null;
+  introduction?: BlockOf<"explanation">;
   status: "idle" | "saving" | "error";
   onFinish: () => void;
 };
 
 const stepStatus = { done: "complete", current: "current", pending: "upcoming" } as const;
 
-export function ResultStep({ goal, level, concepts, plan, status, onFinish }: Props) {
+export function ResultStep({ goal, level, concepts, plan, introduction, status, onFinish }: Props) {
   const title = (slug: string) => concepts.find((concept) => concept.slug === slug)?.title ?? slug;
 
   return (
@@ -26,6 +29,7 @@ export function ResultStep({ goal, level, concepts, plan, status, onFinish }: Pr
         title={plan ? `Empezarás por: ${title(plan.nextConcept)}` : "Todo listo para empezar"}
         description="Tu ruta irá cambiando según cómo respondas."
       />
+      {introduction && <ActivityRenderer block={introduction} onEvent={async () => ({})} />}
       <DescriptionList
         columns={1}
         items={[

@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { Button, TextareaField } from "ues-ui";
+import { isDemo } from "@/lib/client";
 import { topics } from "@/lib/demo/onboarding";
 import { StepHeading } from "./step-heading";
 
@@ -12,7 +13,7 @@ const options = [...topics, { id: OTHER, title: "Otro tema", description: "Escr�
 export type TopicAnswers = { topicId: string; custom: string; goal: string };
 
 export function restoreTopic(goal = ""): TopicAnswers {
-  const known = topics.find((topic) => topic.goal === goal);
+  const known = isDemo ? topics.find((topic) => topic.goal === goal) : undefined;
   return { topicId: known?.id ?? (goal ? OTHER : ""), custom: known ? "" : goal, goal };
 }
 
@@ -20,7 +21,7 @@ type Props = { name?: string; value: TopicAnswers; onChange: (value: TopicAnswer
 
 export function TopicStep({ name, value, onChange, onNext }: Props) {
   const [error, setError] = useState<string>();
-  const isOther = value.topicId === OTHER;
+  const isOther = !isDemo || value.topicId === OTHER;
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -35,9 +36,9 @@ export function TopicStep({ name, value, onChange, onNext }: Props) {
     <form onSubmit={submit} noValidate className="grid gap-6">
       <StepHeading
         title={name ? `Hola, ${name}. ¿Qué quieres estudiar?` : "¿Qué quieres estudiar?"}
-        description="Elige un tema para empezar. Después podrás abrir sesiones sobre otros."
+        description={isDemo ? "Elige un tema para empezar." : "Describe qué quieres aprender. Con tu objetivo prepararemos el diagnóstico y la ruta."}
       />
-      <fieldset className="grid gap-3 sm:grid-cols-2">
+      {isDemo && <fieldset className="grid gap-3 sm:grid-cols-2">
         <legend className="sr-only">Tema</legend>
         {options.map(({ id, title, description, goal }) => (
           <label
@@ -59,11 +60,11 @@ export function TopicStep({ name, value, onChange, onNext }: Props) {
             <span className="mt-1 block text-sm text-muted-foreground">{description}</span>
           </label>
         ))}
-      </fieldset>
+      </fieldset>}
       {isOther && (
         <TextareaField
           label="¿Qué te gustaría aprender?"
-          placeholder="Por ejemplo: cómo elegir la tasa de aprendizaje"
+          placeholder="Por ejemplo, quiero escribir consultas SQL para analizar ventas"
           rows={3}
           maxLength={500}
           required
@@ -76,7 +77,7 @@ export function TopicStep({ name, value, onChange, onNext }: Props) {
         />
       )}
       <div>
-        <Button type="submit" disabled={!value.topicId}>
+        <Button type="submit" disabled={isDemo && !value.topicId}>
           Continuar
         </Button>
       </div>

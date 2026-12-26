@@ -30,8 +30,8 @@ export default async function ProgressPage({ searchParams }: { searchParams: Pro
   const { perfil } = await searchParams;
   const profiles = getDemoSessions();
   const profile = profiles.find(({ id }) => id === perfil)?.id ?? profiles[0]?.id ?? "";
-  const { mastery, evidence } = await getProgress(profile);
-  const titles = new Map(getGraph().concepts.map(({ slug, title }) => [slug, title]));
+  const { mastery, evidence, concepts } = await getProgress(profile);
+  const titles = new Map((concepts ?? getGraph().concepts).map(({ slug, title }) => [slug, title]));
   const title = (slug: string) => titles.get(slug) ?? slug;
 
   const count = (status: string) => mastery.filter((item) => item.status === status).length;
@@ -84,7 +84,9 @@ export default async function ProgressPage({ searchParams }: { searchParams: Pro
             <CardTitle>Conceptos con dominio</CardTitle>
           </CardHeader>
           <CardContent className="grid flex-1 place-items-center">
-            <ProgressRing value={provisional} max={mastery.length} size={148} label={`${provisional} de ${mastery.length}`} />
+            {mastery.length > 0
+              ? <ProgressRing value={provisional} max={mastery.length} size={148} label={`${provisional} de ${mastery.length}`} />
+              : <p className="text-sm text-muted-foreground">Crea una sesión para empezar a medir tu progreso.</p>}
           </CardContent>
         </Card>
       </div>

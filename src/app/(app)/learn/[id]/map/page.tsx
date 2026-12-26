@@ -12,7 +12,7 @@ export default async function MapPage({ params }: { params: Promise<{ id: string
   return (
     <div className="flex h-full flex-col">
       <SessionHeader sessionId={session.id} goal={session.goal} view="map" />
-      <ConceptMap key={session.id} {...getGraph()} mastery={session.mastery} nextConcept={session.plan.nextConcept} />
+      <ConceptMap key={session.id} {...(session.graph ?? getGraph())} mastery={session.mastery} nextConcept={session.plan.nextConcept} />
     </div>
   );
 }

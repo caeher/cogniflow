@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { Alert, AlertDescription, Button, RadioGroupField, ToggleGroupField } from "ues-ui";
+import { LearningClientError } from "@/lib/client";
 import { levels } from "@/lib/demo/onboarding";
 import { StepHeading } from "./step-heading";
 
@@ -16,6 +17,7 @@ type Props = {
 
 export function LevelStep({ value, onChange, onBack, onNext }: Props) {
   const [status, setStatus] = useState<"idle" | "sending" | "error">("idle");
+  const [errorMessage, setErrorMessage] = useState("");
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -23,7 +25,10 @@ export function LevelStep({ value, onChange, onBack, onNext }: Props) {
     setStatus("sending");
     try {
       await onNext();
-    } catch {
+    } catch (error) {
+      setErrorMessage(error instanceof LearningClientError
+        ? error.message
+        : "No pudimos preparar las preguntas. Tus respuestas siguen aquí. Inténtalo de nuevo.");
       setStatus("error");
     }
   }
@@ -50,7 +55,7 @@ export function LevelStep({ value, onChange, onBack, onNext }: Props) {
       />
       {status === "error" && (
         <Alert variant="destructive">
-          <AlertDescription>No pudimos preparar las preguntas. Tus respuestas siguen aquí: inténtalo de nuevo.</AlertDescription>
+          <AlertDescription>{errorMessage}</AlertDescription>
         </Alert>
       )}
       <div className="flex flex-wrap gap-2">

@@ -63,15 +63,25 @@ export function OnboardingFlow({ concepts, plan, draft }: { concepts: Concept[];
             <Diagnostic
               sessionId={session.sessionId}
               questions={session.diagnostic}
-              concepts={concepts}
+              concepts={session.concepts ?? concepts}
               onBack={() => setStep(1)}
-              onFinish={(updated) => {
-                if (updated) setRoute(updated);
+              onFinish={(result) => {
+                if (result?.nextPlan) setRoute(result.nextPlan);
                 setStep(3);
               }}
             />
           )}
-          {step === 3 && <ResultStep goal={topic.goal} level={level.level} concepts={concepts} plan={route} status={finishStatus} onFinish={() => void finish()} />}
+          {step === 3 && (
+            <ResultStep
+              goal={topic.goal}
+              level={level.level}
+              concepts={session?.concepts ?? concepts}
+              plan={route}
+              introduction={session?.introduction}
+              status={finishStatus}
+              onFinish={() => void finish()}
+            />
+          )}
         </div>
       </main>
     </>

@@ -1,13 +1,70 @@
 import "server-only";
+import { createHash, randomInt } from "node:crypto";
+import { z } from "zod";
+import type { Queryable } from "@/lib/db";
 import type { Block } from "@/lib/genui/schema";
 
 /**
- * Banco revisado a mano: única fuente de evaluación (guía, cap. 8).
- * Contiene las respuestas correctas, así que nunca debe importarse desde el cliente.
+ * Preguntas privadas de CogniFlow. El banco original permite corregir actividades guardadas
+ * antes de que el modelo empezara a generar las preguntas de cada sesión.
  */
 
 type Option = { id: string; label: string; feedback: string };
 export type Question = { id: string; concept: string; question: string; answer: string; options: Option[] };
+
+// Formato privado del proveedor. Los identificadores y el orden público los asigna el servidor.
+export const modelQuestionSchema = z.strictObject({
+  question: z.string(),
+  answerIndex: z.number(),
+  options: z.array(z.strictObject({ label: z.string(), feedback: z.string() })),
+});
+export type ModelQuestion = z.infer<typeof modelQuestionSchema>;
+
+const normalize = (text: string) => text.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
+const choice = z.string().trim().min(1).max(300);
+export const validModelQuestion = modelQuestionSchema.extend({
+  question: choice,
+  answerIndex: z.number().int().min(0),
+  options: z.array(z.strictObject({ label: choice, feedback: z.string().trim().min(1).max(800) })).min(3).max(5),
+}).refine(({ options, answerIndex }) =>
+  answerIndex < options.length && new Set(options.map(({ label }) => normalize(label))).size === options.length,
+);
+
+export async function saveGeneratedQuestion(
+  tx: Queryable,
+  sessionId: string,
+  concept: string,
+  { question, options, answerIndex }: ModelQuestion,
+): Promise<Question> {
+  const id = createHash("sha256").update(JSON.stringify([sessionId, concept, normalize(question)])).digest("hex");
+  const order = options.map((_, index) => index);
+  for (let index = order.length - 1; index > 0; index--) {
+    const swap = randomInt(index + 1);
+    [order[index], order[swap]] = [order[swap], order[index]];
+  }
+  const content: Question = {
+    id, concept, question,
+    answer: String(order.indexOf(answerIndex)),
+    options: order.map((source, index) => ({ ...options[source], id: String(index) })),
+  };
+  const [inserted] = await tx.query(
+    "INSERT INTO generated_questions (id, session_id, content) VALUES ($1, $2, $3) ON CONFLICT (id) DO NOTHING RETURNING id",
+    [id, sessionId, JSON.stringify(content)],
+  );
+  return inserted ? content : (await readQuestion(tx, sessionId, id))!;
+}
+
+export async function readQuestion(tx: Queryable, sessionId: string, id: string): Promise<Question | undefined> {
+  const [row] = await tx.query<{ content: string }>(
+    "SELECT content FROM generated_questions WHERE session_id = $1 AND id = $2",
+    [sessionId, id],
+  );
+  return row ? JSON.parse(row.content) as Question : questionsById.get(id);
+}
+
+export function publicOptions({ options }: Question) {
+  return options.map(({ id, label }) => ({ id, label }));
+}
 
 /** Cada opción es [texto, explicación]; la correcta se indica por posición. */
 function question(id: string, text: string, correct: number, options: [string, string][]): Question {

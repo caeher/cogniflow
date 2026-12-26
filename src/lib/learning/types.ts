@@ -6,6 +6,7 @@ export type AttemptResult = "correct" | "correct_with_hint" | "incorrect";
 
 export type Concept = { slug: string; title: string; description: string };
 export type Prerequisite = { concept: string; prerequisite: string };
+export type LearningGraph = { concepts: Concept[]; prerequisites: Prerequisite[] };
 
 /** `score` es null hasta que exista al menos un intento evaluable. */
 export type Mastery = {
@@ -37,6 +38,8 @@ export type LearningSession = {
   messages: Message[];
   plan: Plan;
   mastery: Mastery[];
+  graph?: LearningGraph;
+  diagnostic?: DiagnosticQuestion[];
 };
 
 export type Evidence = {
@@ -47,7 +50,7 @@ export type Evidence = {
   createdAt: string;
 };
 
-export type Progress = { mastery: Mastery[]; evidence: Evidence[] };
+export type Progress = { mastery: Mastery[]; evidence: Evidence[]; concepts?: Concept[] };
 
 /** Pregunta pública: sin respuesta correcta. */
 export type DiagnosticQuestion = {

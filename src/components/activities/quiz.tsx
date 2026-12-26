@@ -7,9 +7,10 @@ import type { Feedback } from "@/lib/learning/types";
 import { ActivityCard } from "./activity-card";
 import type { OnLearningEvent } from "./types";
 
-type Props = { block: BlockOf<"quiz">; onEvent: OnLearningEvent };
+export type QuizControls = { submitLabel?: string; disabled?: boolean };
+type Props = { block: BlockOf<"quiz">; onEvent: OnLearningEvent } & QuizControls;
 
-export function Quiz({ block, onEvent }: Props) {
+export function Quiz({ block, onEvent, submitLabel = "Comprobar respuesta", disabled }: Props) {
   const { activityId } = block;
   const [optionId, setOptionId] = useState("");
   const [status, setStatus] = useState<"idle" | "sending" | "error" | "done">("idle");
@@ -17,7 +18,7 @@ export function Quiz({ block, onEvent }: Props) {
   const sending = useRef(false);
 
   async function submit() {
-    if (!activityId || !optionId || sending.current) return;
+    if (!activityId || !optionId || disabled || sending.current) return;
     sending.current = true;
     setStatus("sending");
     try {
@@ -50,7 +51,7 @@ export function Quiz({ block, onEvent }: Props) {
         }))}
         value={optionId}
         onValueChange={setOptionId}
-        disabled={answered || status === "sending"}
+        disabled={disabled || answered || status === "sending"}
       />
       <div aria-live="polite" className="empty:hidden">
         {answered && (
@@ -73,8 +74,8 @@ export function Quiz({ block, onEvent }: Props) {
               Practicar de nuevo
             </Button>
           ) : (
-            <Button onClick={submit} disabled={!optionId || status === "sending"}>
-              {status === "sending" ? "Comprobando…" : "Comprobar respuesta"}
+            <Button onClick={submit} disabled={disabled || !optionId || status === "sending"}>
+              {status === "sending" ? "Enviando…" : submitLabel}
             </Button>
           )}
         </div>

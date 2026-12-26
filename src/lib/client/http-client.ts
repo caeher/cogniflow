@@ -22,6 +22,7 @@ const postJson = async <T>(path: string, body: unknown): Promise<T> => (await po
 export const httpClient: LearningClient = {
   sendAccountAction: (input) => postJson<{ state: AccountState | null }>("account", input),
   createSession: (input) => postJson<CreateSessionResult>("sessions", input),
+  skipDiagnostic: async (sessionId) => { await postJson(`sessions/${sessionId}`, { action: "diagnostic.skip" }); },
   sendEvent: (sessionId, action) =>
     postJson<EventResult>("events", { ...action, sessionId, eventId: crypto.randomUUID() }),
   sendTurn: async (input, onProgress, signal) => readTurn(await post("turns", input, signal), onProgress),

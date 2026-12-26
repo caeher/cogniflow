@@ -17,6 +17,7 @@ import { isDemo, learningClient } from "@/lib/client";
 import type { EventResult, LearningAction } from "@/lib/learning/contracts";
 import type { Concept, LearningSession, Message } from "@/lib/learning/types";
 import { TutorChat } from "./chat";
+import { Diagnostic } from "./diagnostic";
 import { SessionHeader } from "./session-header";
 import { SessionPanel } from "./session-panel";
 
@@ -32,6 +33,27 @@ type Props = { session: LearningSession; concepts: Concept[] };
 type Turn = { turnId: string; text?: string };
 
 export function SessionView({ session, concepts }: Props) {
+  const [diagnosticComplete, setDiagnosticComplete] = useState(!session.diagnostic?.length);
+  const [result, setResult] = useState<EventResult>();
+
+  if (!diagnosticComplete && session.diagnostic?.length) {
+    return (
+      <div className="mx-auto w-full max-w-2xl px-4 py-8 sm:px-6 sm:py-14">
+        <Diagnostic sessionId={session.id} questions={session.diagnostic} concepts={concepts} onFinish={(result) => {
+          setResult(result);
+          setDiagnosticComplete(true);
+        }} />
+      </div>
+    );
+  }
+  return <TutorSession concepts={concepts} session={{
+    ...session,
+    plan: result?.nextPlan ?? session.plan,
+    mastery: result?.mastery ?? session.mastery,
+  }} />;
+}
+
+function TutorSession({ session, concepts }: Props) {
   const isDesktop = useSyncExternalStore(subscribe, () => window.matchMedia(desktop).matches, () => true);
   const [messages, setMessages] = useState<Message[]>(session.messages);
   const [plan, setPlan] = useState(session.plan);

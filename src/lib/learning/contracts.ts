@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { gradientBlock } from "@/lib/genui/schema";
-import type { Block } from "@/lib/genui/schema";
-import type { DiagnosticQuestion, Feedback, Mastery, Message, Plan } from "./types";
+import type { Block, BlockOf } from "@/lib/genui/schema";
+import type { Concept, DiagnosticQuestion, Feedback, Mastery, Message, Plan } from "./types";
 
 /** Entradas y salidas de `/api/learning/*`, compartidas por cliente y servidor. */
 
@@ -14,9 +14,16 @@ export const createSessionInput = z.strictObject({
   /** Minutos que el estudiante tiene disponibles hoy. */
   minutes: z.union([z.literal(10), z.literal(20), z.literal(40)]).optional(),
   onboarding: z.strictObject({ level: declaredLevel }).optional(),
+  sessionId: z.uuid().optional(),
 });
 export type CreateSessionInput = z.infer<typeof createSessionInput>;
-export type CreateSessionResult = { sessionId: string; diagnostic: DiagnosticQuestion[]; plan?: Plan };
+export type CreateSessionResult = {
+  sessionId: string;
+  diagnostic: DiagnosticQuestion[];
+  plan?: Plan;
+  concepts?: Concept[];
+  introduction?: BlockOf<"explanation">;
+};
 export type OnboardingDraft = CreateSessionResult & {
   goal: string;
   language: CreateSessionInput["language"];

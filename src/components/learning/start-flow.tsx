@@ -1,9 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { AiSuggestions, Alert, AlertDescription, Button, Card, CardContent, PageHeader, SelectField, TextareaField } from "ues-ui";
-import { isDemo, learningClient } from "@/lib/client";
+import { isDemo, learningClient, LearningClientError } from "@/lib/client";
 import type { CreateSessionInput, CreateSessionResult } from "@/lib/learning/contracts";
 import type { Concept, Language } from "@/lib/learning/types";
 import { usePreferences } from "@/lib/preferences";
@@ -22,11 +22,14 @@ export function StartFlow({ concepts }: { concepts: Concept[] }) {
   const [language, setLanguage] = useState<Language>();
   const [minutes, setMinutes] = useState("20");
   const [error, setError] = useState<string>();
+  const [requestError, setRequestError] = useState<string>();
   const [status, setStatus] = useState<"idle" | "sending" | "error">("idle");
   const [session, setSession] = useState<CreateSessionResult>();
+  const request = useRef<{ key: string; id: string }>(undefined);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (status === "sending") return;
     if (goal.trim().length < 3) {
       setError("Escribe qué quieres aprender.");
       return;
@@ -38,9 +41,18 @@ export function StartFlow({ concepts }: { concepts: Concept[] }) {
         language: language ?? preferences.language,
         minutes: Number(minutes) as CreateSessionInput["minutes"],
       };
-      setSession(await learningClient.createSession(input));
-      setStatus("idle");
-    } catch {
+      const key = JSON.stringify(input);
+      if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID() };
+      const created = await learningClient.createSession({ ...input, sessionId: request.current.id });
+      if (isDemo) {
+        setSession(created);
+        setStatus("idle");
+      } else {
+        router.push(`/learn/${created.sessionId}`);
+        router.refresh();
+      }
+    } catch (error) {
+      setRequestError(error instanceof LearningClientError ? error.message : "No pudimos crear la sesión. Inténtalo de nuevo.");
       setStatus("error");
     }
   }
@@ -52,10 +64,7 @@ export function StartFlow({ concepts }: { concepts: Concept[] }) {
           sessionId={session.sessionId}
           questions={session.diagnostic}
           concepts={concepts}
-          onFinish={() => {
-            router.push(`/learn/${session.sessionId}`);
-            if (!isDemo) router.refresh(); // Añade la sesión al menú lateral.
-          }}
+          onFinish={() => router.push(`/learn/${session.sessionId}`)}
         />
       </div>
     );
@@ -83,13 +92,13 @@ export function StartFlow({ concepts }: { concepts: Concept[] }) {
                 setError(undefined);
               }}
             />
-            <AiSuggestions
+            {isDemo && <AiSuggestions
               items={suggestions}
               onSelect={(text) => {
                 setGoal(text);
                 setError(undefined);
               }}
-            />
+            />}
             <div className="grid gap-4 sm:grid-cols-2">
               <SelectField
                 label="Idioma de la sesión"
@@ -113,7 +122,7 @@ export function StartFlow({ concepts }: { concepts: Concept[] }) {
             </div>
             {status === "error" && (
               <Alert variant="destructive">
-                <AlertDescription>No pudimos crear la sesión. Tu texto sigue aquí: inténtalo de nuevo.</AlertDescription>
+                <AlertDescription>{requestError}</AlertDescription>
               </Alert>
             )}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">

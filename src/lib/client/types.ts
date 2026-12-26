@@ -15,6 +15,7 @@ export type PartialTurn = { text: string; blocks: Block[] };
 export interface LearningClient {
   sendAccountAction(input: AccountAction): Promise<{ state: AccountState | null }>;
   createSession(input: CreateSessionInput): Promise<CreateSessionResult>;
+  skipDiagnostic(sessionId: string): Promise<void>;
   sendEvent(sessionId: string, action: LearningAction): Promise<EventResult>;
   /** Llama a `onProgress` mientras llega la respuesta y termina con el turno guardado. */
   sendTurn(input: TurnInput, onProgress: (partial: PartialTurn) => void, signal: AbortSignal): Promise<TurnResult>;

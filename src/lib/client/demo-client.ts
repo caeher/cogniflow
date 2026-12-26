@@ -23,6 +23,7 @@ export const demoClient: LearningClient = {
     await wait(400);
     return { sessionId: "demo-a", diagnostic: demoDiagnostic };
   },
+  async skipDiagnostic() {},
   async sendEvent(_sessionId, event) {
     await wait(300);
     return event.action === "quiz.submit" ? { feedback: demoFeedback[event.activityId]?.[event.payload.optionId] } : {};

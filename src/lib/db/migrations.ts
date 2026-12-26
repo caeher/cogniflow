@@ -4,7 +4,7 @@ import type { Db } from "./types";
 /**
  * Esquema válido en SQLite y PostgreSQL: fechas ISO 8601 y JSON se guardan como TEXT.
  * No edites una migración publicada; añade otra al final.
- * Las respuestas correctas no se guardan: `question_id` apunta a `learning/questions`.
+ * `learning/questions` administra las respuestas privadas de las preguntas generadas y anteriores.
  */
 const migrations: string[][] = [
   [
@@ -105,6 +105,15 @@ const migrations: string[][] = [
     )`,
     `ALTER TABLE sessions ADD COLUMN declared_level TEXT`,
     `ALTER TABLE activities ADD COLUMN diagnostic_position INTEGER`,
+  ],
+  [
+    `ALTER TABLE sessions ADD COLUMN curriculum TEXT`,
+    `ALTER TABLE sessions ADD COLUMN diagnostic_skipped INTEGER NOT NULL DEFAULT 0 CHECK (diagnostic_skipped IN (0, 1))`,
+    `CREATE TABLE generated_questions (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+      content TEXT NOT NULL
+    )`,
   ],
 ];
 

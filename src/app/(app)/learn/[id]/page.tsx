@@ -13,5 +13,5 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function SessionPage({ params }: Props) {
   const session = await getSession((await params).id);
   if (!session) notFound();
-  return <SessionView key={session.id} session={session} concepts={getGraph().concepts} />;
+  return <SessionView key={session.id} session={session} concepts={(session.graph ?? getGraph()).concepts} />;
 }

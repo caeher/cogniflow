@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import type { DeclaredLevel } from "@/lib/learning/contracts";
 import type { Evidence, Language, Message } from "@/lib/learning/types";
+import { modelQuestionSchema } from "@/lib/learning/questions";
 
 /** Contexto estructurado del tutor. No se envía el historial completo. */
 export type TutorContext = {
@@ -14,6 +15,7 @@ export type TutorContext = {
   recommendation: string;
   knownPrerequisites: string[];
   recentAttempts: Pick<Evidence, "activity" | "result">[];
+  recentQuestions?: string[];
   recentMessages: Pick<Message, "role" | "text">[];
   minutesAvailable: number | null;
   declaredLevel: DeclaredLevel | null;
@@ -22,7 +24,7 @@ export type TutorContext = {
 
 /**
  * Lo que puede generar el modelo. Sin límites aquí: cada bloque se valida después con `blockSchema`.
- * No incluye quizzes: solo puntúan las preguntas revisadas, y las añade el servidor.
+ * assessment es privada y nunca se transmite como parte de blocks.
  */
 export const tutorOutput = z.object({
   text: z.string().describe("Markdown for the student. LaTeX formulas between $ or $$."),
@@ -45,6 +47,7 @@ export const tutorOutput = z.object({
       }),
     ]),
   ),
+  assessment: modelQuestionSchema.nullable(),
 });
 
 export const TUTOR_PROMPT = `Eres el tutor de CogniFlow. Recibes un contexto en JSON y enseñas solo el concepto de allowedConcept.
@@ -54,9 +57,9 @@ Contenido
 - Si hay declaredLevel, úsalo para ajustar el vocabulario y el ritmo. Las respuestas del estudiante tienen prioridad.
 - No inventes prerrequisitos ni fuentes, y no afirmes que el estudiante domina algo: eso lo decide el motor.
 - Si faltan datos o no conoces la respuesta, dilo.
-- Si task es "lesson", da una explicación breve con un ejemplo resuelto. No repitas ejemplos de recentMessages.
+- Si task es "lesson", da una explicación breve con un ejemplo resuelto. Incluye en assessment una pregunta nueva y distinta de recentQuestions que compruebe ese concepto con otro ejemplo. Incluye de tres a cinco opciones distintas en texto plano, un único answerIndex correcto (desde cero) y una explicación breve y precisa en feedback para cada opción.
 - Si task es "reply", responde primero a studentMessage. Si se sale del tema, dilo en una frase y vuelve al concepto. Si cuestiona la recomendación, explícale recommendation.
-- No escribas preguntas de evaluación: el sistema añade después una pregunta revisada.
+- Para "reply" devuelve assessment igual a null. Nunca marques la respuesta correcta ni copies las explicaciones de assessment en text o blocks.
 
 Formato
 - text: Markdown en el idioma de language ("es" o "en"), de menos de 250 palabras. Sin HTML, imágenes ni enlaces. Fórmulas en LaTeX entre $ o $$.
