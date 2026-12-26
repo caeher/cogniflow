@@ -353,7 +353,7 @@ type Turn = {
   history: Message[];
   recentQuestions: string[];
 };
-type TurnProvider = Pick<TutorProvider, "streamTurn">;
+type TurnProvider = Pick<TutorProvider, "streamTurn" | "generateAssessment">;
 
 /**
  * Prepara el turno y devuelve sus eventos. Los errores previstos (404, 429) se lanzan aquí,
@@ -410,24 +410,26 @@ async function* generate(
   provider: TurnProvider | null,
   signal: AbortSignal,
 ): AsyncGenerator<TurnEvent> {
+  const context = tutorContext(input, turn);
   for (let attempt = 0; provider && !signal.aborted && attempt < 2; attempt++) {
     let text = "";
     let blocks: Block[] = [];
     let assessment: ModelQuestion | undefined;
+    let needsAssessment = context.task === "lesson";
     try {
-      for await (const chunk of provider.streamTurn(tutorContext(input, turn), signal)) {
+      for await (const chunk of provider.streamTurn(context, signal)) {
         if (chunk.type === "assessment") {
-          const parsed = validModelQuestion.safeParse(chunk.question);
-          if (parsed.success && !input.text) assessment = parsed.data;
+          needsAssessment = true;
+          assessment = validModelQuestion.safeParse(chunk.question).data;
           continue;
         }
         if (chunk.type === "text") text += chunk.delta;
         else if (chunk.type === "block") blocks.push(chunk.block);
-        else [text, blocks, assessment] = ["", [], undefined];
+        else [text, blocks, assessment, needsAssessment] = ["", [], undefined, context.task === "lesson"];
         yield chunk;
       }
       if (signal.aborted) return;
-      if (!input.text && !assessment) throw new InvalidOutputError("La lección no incluyó una evaluación válida.");
+      if (!text.trim()) throw new InvalidOutputError("El turno no incluyó una explicación.");
     } catch (error) {
       if (signal.aborted) return;
       console.error("El tutor no pudo responder:", error instanceof Error ? error.message : error);
@@ -436,6 +438,20 @@ async function* generate(
       if (!(error instanceof InvalidOutputError)) break;
       continue;
     }
+    if (needsAssessment && !assessment && provider.generateAssessment) {
+      const { allowedConcept, declaredLevel, language, recentQuestions, studentMessage } = context;
+      try {
+        const replacement = await provider.generateAssessment(
+          { allowedConcept, declaredLevel, language, recentQuestions, studentMessage, lessonText: text.slice(0, 1500) },
+          AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+        );
+        assessment = validModelQuestion.safeParse(replacement).data;
+      } catch {
+        // Se puede guardar la explicación aunque falle esta petición adicional.
+      }
+    }
+    if (signal.aborted) return;
+    if (needsAssessment && !assessment) console.warn("Se guardó el turno sin una evaluación válida.");
     return yield { type: "done", ...(await saveTurn(learnerId, input, turn, { text, blocks, assessment })) };
   }
 
@@ -443,7 +459,7 @@ async function* generate(
   yield { type: "error", error: "No pudimos generar el turno del tutor. Inténtalo de nuevo." };
 }
 
-/** Asigna los identificadores de actividad y guarda el mensaje. Una lección termina con una pregunta puntuable. */
+/** Guarda el mensaje y añade una pregunta puntuable cuando hay una evaluación válida. */
 async function saveTurn(
   learnerId: string,
   input: TurnInput,
