@@ -7,7 +7,7 @@ import { completeOnboarding, useAccount } from "@/lib/account";
 import { isDemo, learningClient } from "@/lib/client";
 import { declaredLevel, type CreateSessionInput, type CreateSessionResult, type OnboardingDraft } from "@/lib/learning/contracts";
 import type { Concept, Plan } from "@/lib/learning/types";
-import { usePreferences } from "@/lib/preferences";
+import { useLocale } from "@/lib/i18n/client";
 import { LevelStep, type LevelAnswers } from "./level-step";
 import { ResultStep } from "./result-step";
 import { StepsPanel } from "./steps-panel";
@@ -16,7 +16,7 @@ import { restoreTopic, TopicStep } from "./topic-step";
 export function OnboardingFlow({ concepts, plan, draft }: { concepts: Concept[]; plan: Plan | null; draft?: OnboardingDraft | null }) {
   const router = useRouter();
   const { account } = useAccount();
-  const { language } = usePreferences();
+  const { locale: language } = useLocale();
   const [step, setStep] = useState(draft ? (draft.diagnostic.length ? 2 : 3) : 0);
   const [topic, setTopic] = useState(() => restoreTopic(draft?.goal));
   const [level, setLevel] = useState<LevelAnswers>({ level: draft?.level ?? "", minutes: String(draft?.minutes ?? 20) });

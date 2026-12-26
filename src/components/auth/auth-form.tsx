@@ -3,6 +3,8 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Alert, AlertDescription, Button } from "ues-ui";
 import { z } from "zod";
+import { useLocale } from "@/lib/i18n/client";
+import { translateError } from "@/lib/i18n/errors";
 import { LearningClientError } from "@/lib/client";
 
 type Errors<K extends string> = Partial<Record<K, string>>;
@@ -21,6 +23,7 @@ type Props<K extends string> = {
 
 /** Estructura, validación y envío comunes a las pantallas de acceso. */
 export function AuthForm<K extends string>({ title, description, submitLabel, pendingLabel, schema, onSubmit, children, footer }: Props<K>) {
+  const { locale } = useLocale();
   const [errors, setErrors] = useState<Errors<K>>({});
   const [failure, setFailure] = useState<string>();
   const [pending, setPending] = useState(false);
@@ -33,7 +36,7 @@ export function AuthForm<K extends string>({ title, description, submitLabel, pe
     setFailure(undefined);
     if (!result.success) {
       const next: Errors<K> = {};
-      for (const { path, message } of result.error.issues) next[path[0] as K] ??= message;
+      for (const { path, message } of result.error.issues) next[path[0] as K] ??= translateError(message, locale);
       setErrors(next);
       const first = form.elements.namedItem(String(result.error.issues[0].path[0]));
       if (first instanceof HTMLElement) first.focus();
@@ -44,7 +47,7 @@ export function AuthForm<K extends string>({ title, description, submitLabel, pe
     try {
       setFailure((await onSubmit(result.data)) ?? undefined);
     } catch (error) {
-      setFailure(error instanceof LearningClientError ? error.message : "No pudimos completar la solicitud. Inténtalo de nuevo.");
+      setFailure(error instanceof LearningClientError ? translateError(error.message, locale) : (locale === "en" ? "Could not complete the request. Please try again." : "No pudimos completar la solicitud. Inténtalo de nuevo."));
     } finally {
       setPending(false);
     }

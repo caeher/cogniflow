@@ -1,2 +1,5 @@
-// Mismo aviso que en la raíz, pero dentro del menú de la aplicación.
-export { default } from "../not-found";
+import { NotFoundContent } from "@/components/layout/not-found-content";
+
+export default function AppNotFound() {
+  return <NotFoundContent />;
+}

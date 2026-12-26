@@ -3,7 +3,8 @@
 import { useState, type FormEvent } from "react";
 import { Button, TextareaField } from "ues-ui";
 import { isDemo } from "@/lib/client";
-import { topics } from "@/lib/demo/onboarding";
+import { useLocale } from "@/lib/i18n/client";
+import { topics, englishTopics } from "@/lib/demo/onboarding";
 import { StepHeading } from "./step-heading";
 
 const OTHER = "otro";
@@ -13,20 +14,22 @@ const options = [...topics, { id: OTHER, title: "Otro tema", description: "Escr�
 export type TopicAnswers = { topicId: string; custom: string; goal: string };
 
 export function restoreTopic(goal = ""): TopicAnswers {
-  const known = isDemo ? topics.find((topic) => topic.goal === goal) : undefined;
+  const known = isDemo ? [...topics, ...englishTopics].find((topic) => topic.goal === goal) : undefined;
   return { topicId: known?.id ?? (goal ? OTHER : ""), custom: known ? "" : goal, goal };
 }
 
 type Props = { name?: string; value: TopicAnswers; onChange: (value: TopicAnswers) => void; onNext: () => void };
 
 export function TopicStep({ name, value, onChange, onNext }: Props) {
+  const en = useLocale().locale === "en";
+  const displayedOptions = en ? [...englishTopics, { id: OTHER, title: "Another topic", description: "Describe it in your own words.", goal: "" }] : options;
   const [error, setError] = useState<string>();
   const isOther = !isDemo || value.topicId === OTHER;
 
   function submit(event: FormEvent) {
     event.preventDefault();
     if (value.goal.trim().length < 3) {
-      setError("Escribe qué quieres estudiar.");
+      setError(en ? "Enter what you want to study." : "Escribe qué quieres estudiar.");
       return;
     }
     onNext();
@@ -35,12 +38,12 @@ export function TopicStep({ name, value, onChange, onNext }: Props) {
   return (
     <form onSubmit={submit} noValidate className="grid gap-6">
       <StepHeading
-        title={name ? `Hola, ${name}. ¿Qué quieres estudiar?` : "¿Qué quieres estudiar?"}
-        description={isDemo ? "Elige un tema para empezar." : "Describe qué quieres aprender. Con tu objetivo prepararemos el diagnóstico y la ruta."}
+        title={en ? (name ? `Hello, ${name}. What would you like to study?` : "What would you like to study?") : (name ? `Hola, ${name}. ¿Qué quieres estudiar?` : "¿Qué quieres estudiar?")}
+        description={en ? (isDemo ? "Choose a topic to get started." : "Describe what you want to learn. We will prepare your assessment and path around your goal.") : (isDemo ? "Elige un tema para empezar." : "Describe qué quieres aprender. Con tu objetivo prepararemos el diagnóstico y la ruta.")}
       />
       {isDemo && <fieldset className="grid gap-3 sm:grid-cols-2">
-        <legend className="sr-only">Tema</legend>
-        {options.map(({ id, title, description, goal }) => (
+        <legend className="sr-only">{en ? "Topic" : "Tema"}</legend>
+        {displayedOptions.map(({ id, title, description, goal }) => (
           <label
             key={id}
             className="cursor-pointer rounded-xl border bg-card p-4 transition-colors hover:border-border-strong has-checked:border-primary has-checked:bg-brand-subtle has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50"
@@ -63,8 +66,8 @@ export function TopicStep({ name, value, onChange, onNext }: Props) {
       </fieldset>}
       {isOther && (
         <TextareaField
-          label="¿Qué te gustaría aprender?"
-          placeholder="Por ejemplo, quiero escribir consultas SQL para analizar ventas"
+          label={en ? "What would you like to learn?" : "¿Qué te gustaría aprender?"}
+          placeholder={en ? "For example, I want to write SQL queries to analyze sales" : "Por ejemplo, quiero escribir consultas SQL para analizar ventas"}
           rows={3}
           maxLength={500}
           required
@@ -78,7 +81,7 @@ export function TopicStep({ name, value, onChange, onNext }: Props) {
       )}
       <div>
         <Button type="submit" disabled={isDemo && !value.topicId}>
-          Continuar
+          {en ? "Continue" : "Continuar"}
         </Button>
       </div>
     </form>
