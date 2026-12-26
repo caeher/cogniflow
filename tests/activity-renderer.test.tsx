@@ -5,7 +5,10 @@ import { ActivityRenderer } from "@/components/learning/activity-renderer";
 
 // jsdom no incluye ResizeObserver, que usan los controles de Radix.
 vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const quiz = {
   type: "quiz",
@@ -36,6 +39,19 @@ describe("ActivityRenderer", () => {
     await userEvent.click(screen.getByText("Conexiones en texto"));
     expect(screen.getByText("Sólido → Líquido (Fusión)").closest("details")?.open).toBe(true);
     expect(onEvent).not.toHaveBeenCalled();
+  });
+
+  it("dibuja las barras y rotula los ejes de un gráfico de química", () => {
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(520);
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(224);
+    render(<ActivityRenderer block={{
+      type: "chart", title: "Proporción molar", xLabel: "Sustancia", yLabel: "Cantidad (mol)",
+      labels: ["H₂", "O₂", "H₂O"], values: [2, 1, 2],
+    }} onEvent={vi.fn()} />);
+    const chart = screen.getByRole("img", { name: /Proporción molar/ });
+    expect(chart.querySelectorAll(".recharts-bar-rectangle path")).toHaveLength(3);
+    expect(chart.textContent).toContain("Sustancia");
+    expect(chart.textContent).toContain("Cantidad (mol)");
   });
 
   it("envía una sola vez el quiz y muestra el feedback", async () => {
