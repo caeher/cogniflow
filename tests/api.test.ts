@@ -4,20 +4,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { GET as getAccount, POST as postAccount } from "@/app/api/learning/account/route";
 import { POST as postEvent } from "@/app/api/learning/events/route";
 import { GET as getProgress } from "@/app/api/learning/progress/route";
-import { GET as readSession } from "@/app/api/learning/sessions/[id]/route";
+import { GET as readSession, POST as updateSession } from "@/app/api/learning/sessions/[id]/route";
 import { POST as createSession } from "@/app/api/learning/sessions/route";
 import { POST as postTurn } from "@/app/api/learning/turns/route";
+import * as ai from "@/lib/ai/provider";
 import { InvalidOutputError, type TutorProvider } from "@/lib/ai/provider";
 import { readTurn } from "@/lib/client/http-client";
 import { openDb, type Db } from "@/lib/db";
 import { migrate } from "@/lib/db/migrations";
 import { openPostgres } from "@/lib/db/postgres";
 import { streamEvents } from "@/lib/learning/http";
-import { createSession as createStoredSession, getOnboardingDraft, startTurn } from "@/lib/learning/orchestrator";
+import { getOnboardingDraft, startTurn } from "@/lib/learning/orchestrator";
 import { getIdentity } from "@/lib/learning/auth";
 import { questions } from "@/lib/learning/questions";
 import type { CreateSessionResult, EventResult } from "@/lib/learning/contracts";
@@ -43,8 +44,37 @@ const post = (body: unknown) =>
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
 const uuid = () => crypto.randomUUID();
-const answerTo = (text: string) => questions.find(({ question }) => question === text)!.answer;
+const answerTo = ({ options }: { options: { id: string; label: string }[] }) =>
+  options.find(({ label }) => label === "Opción válida")!.id;
 const password = "contraseña de prueba";
+
+function assessment(question: string) {
+  return {
+    question,
+    answerIndex: 1,
+    options: [
+      { label: "Primer distractor", feedback: "Considera el contraejemplo" },
+      { label: "Opción válida", feedback: "Explicación privada de la opción correcta" },
+      { label: "Segundo distractor", feedback: "Revísalo con otro caso" },
+    ],
+  };
+}
+
+function curriculum(goal: string) {
+  const history = goal === "Historia medieval";
+  return {
+    goalConcept: "objetivo",
+    introduction: `Esta ruta te ayudará a estudiar ${goal}.`,
+    concepts: [
+      { slug: "pendiente", title: history ? "Fuentes medievales" : "Números y operaciones", description: "Primer prerrequisito", requires: [] },
+      { slug: "funciones", title: history ? "Sociedad feudal" : "Funciones", description: "Segundo prerrequisito", requires: ["pendiente"] },
+      { slug: "objetivo", title: goal, description: "Objetivo de la sesión", requires: ["funciones"] },
+    ],
+    diagnostic: ["pendiente", "funciones", "objetivo"].map((concept, index) => ({
+      ...assessment(`Diagnóstico ${index + 1} de ${goal}`), concept,
+    })),
+  };
+}
 
 async function signup(email = `${uuid()}@example.com`, name = "Ana") {
   expect((await postAccount(post({ action: "signup", email, name, password }))).status).toBe(200);
@@ -63,15 +93,28 @@ const turn = async (sessionId: string, turnId = uuid(), text?: string) =>
 const load = async (id: string): Promise<LearningSession> =>
   (await readSession(new Request("http://localhost"), { params: Promise.resolve({ id }) })).json();
 const progress = async (): Promise<Progress> => (await getProgress()).json();
-const pendiente = ({ mastery }: { mastery?: Progress["mastery"] }) => mastery!.find(({ concept }) => concept === "pendiente")!;
+const pendiente = ({ mastery }: { mastery?: Progress["mastery"] }) => mastery!.find(({ concept }) => concept.endsWith(":pendiente"))!;
 
+let providerSpy: MockInstance<typeof ai.getProvider>;
+let generation: ReturnType<typeof vi.fn<TutorProvider["generateCurriculum"]>>;
 beforeEach(() => {
   jar.clear();
+  vi.stubEnv("ANTHROPIC_API_KEY", "");
   vi.stubEnv("LLM_API_KEY", "");
   vi.stubEnv("OPENAI_API_KEY", "");
   vi.stubEnv("OPENAI_REASONING_EFFORT", "");
+  let lesson = 0;
+  generation = vi.fn<TutorProvider["generateCurriculum"]>(async ({ goal }) => curriculum(goal));
+  providerSpy = vi.spyOn(ai, "getProvider").mockReturnValue({
+    generateCurriculum: generation,
+    async *streamTurn(context) {
+      yield { type: "text", delta: `Repasemos ${context.allowedConcept.title}` };
+      if (context.task === "lesson") yield { type: "assessment", question: assessment(`Evaluación ${++lesson}`) };
+    },
+  });
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -132,15 +175,19 @@ describe.each(["sqlite", "postgres"] as const)("API de aprendizaje en %s", (kind
   it("diagnostica los prerrequisitos cercanos sin revelar respuestas", async () => {
     const response = await createSession(post({ goal: "Descenso del gradiente", language: "es" }));
     const text = await response.text();
-    expect((JSON.parse(text) as CreateSessionResult).diagnostic.map(({ concept }) => concept)).toEqual(["pendiente", "derivadas", "perdida"]);
-    expect(text).not.toMatch(/answer|feedback/);
+    const created = JSON.parse(text) as CreateSessionResult;
+    expect(created.diagnostic.map(({ concept }) => concept)).toEqual(
+      ["pendiente", "funciones", "objetivo"].map((slug) => `${created.sessionId}:${slug}`),
+    );
+    expect(text).not.toMatch(/answer|feedback|Explicación privada/);
     expect((await start("Entender las funciones")).diagnostic).toHaveLength(3);
     expect((await start("Números")).diagnostic).toHaveLength(3);
   });
 
   it("registra un intento una sola vez y lo conserva al recargar", async () => {
     const { sessionId, diagnostic } = await start();
-    const [{ id, question }] = diagnostic;
+    const [question] = diagnostic;
+    const { id } = question;
     const eventId = uuid();
     const first: EventResult = await (await submit(sessionId, id, answerTo(question), eventId)).json();
     expect(first.feedback?.result).toBe("correct");
@@ -161,7 +208,8 @@ describe.each(["sqlite", "postgres"] as const)("API de aprendizaje en %s", (kind
 
   it("no puntúa dos veces los envíos simultáneos", async () => {
     const { sessionId, diagnostic } = await start();
-    const [{ id, question }] = diagnostic;
+    const [question] = diagnostic;
+    const { id } = question;
     const eventId = uuid();
     const responses = await Promise.all([
       ...Array.from({ length: 4 }, () => submit(sessionId, id, answerTo(question), eventId)),
@@ -181,6 +229,7 @@ describe.each(["sqlite", "postgres"] as const)("API de aprendizaje en %s", (kind
       const status = visitor === "otra persona" ? 404 : 401;
       expect((await read()).status).toBe(status);
       expect((await submit(sessionId, diagnostic[0].id, "a")).status).toBe(status);
+      expect((await updateSession(post({ action: "diagnostic.skip" }), { params: Promise.resolve({ id: sessionId }) })).status).toBe(status);
       expect((await postTurn(post({ sessionId, turnId: uuid() }))).status).toBe(status);
     }
   });
@@ -197,11 +246,22 @@ describe.each(["sqlite", "postgres"] as const)("API de aprendizaje en %s", (kind
   it("migra el progreso antiguo a la cuenta y lo conserva al volver a entrar", async () => {
     jar.clear();
     const legacy = uuid();
-    const { sessionId } = await createStoredSession(legacy, { goal: "Derivadas", language: "es" });
+    const sessionId = uuid();
+    const activityId = uuid();
+    const now = new Date().toISOString();
+    const db = await shared.cogniflowDb!;
+    await db.query("INSERT INTO learners (id, created_at, last_seen_at) VALUES ($1, $2, $2)", [legacy, now]);
+    await db.query(`INSERT INTO sessions (id, learner_id, goal, goal_concept, language, created_at)
+      VALUES ($1, $2, 'Derivadas', 'derivadas', 'es', $3)`, [sessionId, legacy, now]);
+    await db.query(`INSERT INTO activities (id, session_id, concept, type, question_id, created_at, diagnostic_position)
+      VALUES ($1, $2, 'derivadas', 'quiz', 'derivadas-1', $3, 0)`, [activityId, sessionId, now]);
     jar.set("cogniflow-learner", legacy);
     const email = await signup();
     expect(jar.has("cogniflow-learner")).toBe(false);
     expect((await load(sessionId)).id).toBe(sessionId);
+    const oldQuestion = questions.find(({ id }) => id === "derivadas-1")!;
+    expect((await load(sessionId)).diagnostic).toMatchObject([{ id: activityId, question: oldQuestion.question }]);
+    expect((await (await submit(sessionId, activityId, oldQuestion.answer)).json()).feedback.result).toBe("correct");
     expect((await postAccount(post({ action: "preferences", language: "en", showReasons: false }))).status).toBe(200);
     const oldToken = jar.get("cogniflow-session")!;
     await postAccount(post({ action: "logout" }));
@@ -223,10 +283,14 @@ describe.each(["sqlite", "postgres"] as const)("API de aprendizaje en %s", (kind
     const input = { goal: "Derivadas", language: "es", minutes: 10, onboarding: { level: "basico" } };
     const { sessionId, diagnostic }: CreateSessionResult = await (await createSession(post(input))).json();
     const [question] = diagnostic;
-    expect((await submit(sessionId, question.id, answerTo(question.question))).status).toBe(200);
+    expect((await submit(sessionId, question.id, answerTo(question))).status).toBe(200);
     const { learnerId } = (await getIdentity())!;
     expect(await getOnboardingDraft(learnerId)).toMatchObject({ sessionId, level: "basico", diagnostic: diagnostic.slice(1) });
     expect(await (await createSession(post(input))).json()).toMatchObject({ sessionId, diagnostic: diagnostic.slice(1) });
+    expect(generation).toHaveBeenCalledTimes(1);
+    expect(generation.mock.calls[0][0]).toEqual({ goal: "Derivadas", language: "es", minutes: 10, declaredLevel: "basico" });
+    expect((await updateSession(post({ action: "diagnostic.skip" }), { params: Promise.resolve({ id: sessionId }) })).status).toBe(200);
+    expect(await getOnboardingDraft(learnerId)).toMatchObject({ sessionId, diagnostic: [] });
     expect((await postAccount(post({ action: "finishOnboarding", sessionId: uuid() }))).status).toBe(404);
     expect(await (await postAccount(post({ action: "finishOnboarding", sessionId }))).json()).toMatchObject({
       state: { account: { onboarded: true } },
@@ -286,38 +350,65 @@ describe.each(["sqlite", "postgres"] as const)("API de aprendizaje en %s", (kind
     expect((await progress()).evidence).toHaveLength(0);
   });
 
-  it("sin modelo ofrece material preparado, lo marca y no repite un turno", async () => {
+  it("reutiliza turnos guardados y exige el proveedor para generar otros", async () => {
     const { sessionId } = await start();
     const [one, two] = await Promise.all([turn(sessionId, sessionId), turn(sessionId, sessionId)]);
     expect(two.message).toEqual(one.message);
-    expect(one.message.origin).toBe("curated");
+    expect(one.message.origin).toBe("model");
     expect(one.message.presentation?.blocks.at(-1)?.type).toBe("quiz");
     expect(JSON.stringify(one)).not.toMatch(/"(answer|feedback)"/);
     const { messages } = await load(sessionId);
     expect(messages.map(({ role }) => role)).toEqual(["user", "assistant"]);
     expect(messages[1]).toEqual(one.message);
 
-    const reply = await turn(sessionId, uuid(), "¿Por qué empiezo por aquí?");
-    expect(reply.message.text).toContain("no está configurado");
+    const replyId = uuid();
+    const reply = await turn(sessionId, replyId, "¿Por qué empiezo por aquí?");
     expect((await load(sessionId)).messages).toHaveLength(4);
+    providerSpy.mockReturnValue(null);
+    expect(await turn(sessionId, replyId)).toMatchObject({ message: reply.message });
+    expect((await postTurn(post({ sessionId, turnId: uuid() }))).status).toBe(503);
+    expect((await createSession(post({ goal: "Derivadas", language: "es" }))).status).toBe(503);
   });
 
-  it("avisa si el objetivo no está en el catálogo", async () => {
-    const { sessionId } = await start("Historia medieval");
-    expect((await turn(sessionId, sessionId)).message.text).toContain("no coincide con ningún concepto");
+  it("persiste una ruta y genera actividades para objetivos fuera del catálogo anterior", async () => {
+    const { sessionId, diagnostic, introduction } = await start("Historia medieval");
+    const loaded = await load(sessionId);
+    expect(loaded.graph?.concepts.map(({ title }) => title)).toEqual(["Fuentes medievales", "Sociedad feudal", "Historia medieval"]);
+    expect(introduction?.markdown).toContain("Historia medieval");
+    expect(loaded.diagnostic).toEqual(diagnostic);
+    expect((await turn(sessionId, sessionId)).message.text).toContain("Fuentes medievales");
+    expect((await progress()).concepts).toEqual(loaded.graph?.concepts);
+  });
+
+  it("reintenta un grafo inválido y no guarda una sesión incompleta", async () => {
+    const goal = "Tema por generar";
+    const invalid = curriculum(goal);
+    invalid.concepts[0].requires = ["objetivo"];
+    generation.mockResolvedValue(invalid);
+    const sessionId = uuid();
+    const input = { sessionId, goal, language: "en", minutes: 40 };
+    expect((await createSession(post(input))).status).toBe(502);
+    expect(generation).toHaveBeenCalledTimes(2);
+    expect((await readSession(new Request("http://localhost"), { params: Promise.resolve({ id: sessionId }) })).status).toBe(404);
+    generation.mockResolvedValue(curriculum(goal));
+    const response = await createSession(post(input));
+    expect(response.status).toBe(200);
+    const saved = await response.json();
+    expect(await (await createSession(post(input))).json()).toEqual(saved);
+    expect(generation).toHaveBeenCalledTimes(3);
   });
 
   it("avanza de concepto al acumular respuestas correctas", async () => {
     const { sessionId, plan } = await start();
-    expect(plan?.nextConcept).toBe("numeros");
+    expect(plan?.nextConcept).toBe(`${sessionId}:pendiente`);
     let next = plan;
     for (let round = 0; round < 3; round++) {
       const quiz = (await turn(sessionId)).message.presentation!.blocks.at(-1)!;
       if (quiz.type !== "quiz") throw new Error("Falta la pregunta");
-      next = ((await (await submit(sessionId, quiz.activityId!, answerTo(quiz.question))).json()) as EventResult).nextPlan;
+      next = ((await (await submit(sessionId, quiz.activityId!, answerTo(quiz))).json()) as EventResult).nextPlan;
     }
-    expect(next?.nextConcept).toBe("funciones");
-    expect(next?.steps[0]).toEqual({ concept: "numeros", status: "done" });
+    expect(next?.nextConcept).toBe(`${sessionId}:funciones`);
+    expect(next?.steps[0]).toEqual({ concept: `${sessionId}:pendiente`, status: "done" });
   });
 
   it("limita los turnos por minuto", async () => {
@@ -328,7 +419,7 @@ describe.each(["sqlite", "postgres"] as const)("API de aprendizaje en %s", (kind
 
   describe("con modelo", () => {
     const flashcard = { type: "flashcard" as const, front: "¿?", back: "Sí" };
-    const run = async (provider: TutorProvider, text?: string) => {
+    const run = async (provider: Pick<TutorProvider, "streamTurn">, text?: string) => {
       const { sessionId } = await start();
       const controller = new AbortController();
       const { learnerId } = (await getIdentity())!;
@@ -339,67 +430,85 @@ describe.each(["sqlite", "postgres"] as const)("API de aprendizaje en %s", (kind
     };
 
     it("usa el esfuerzo configurado en el entorno en cada turno de OpenAI", async () => {
+      providerSpy.mockRestore();
       vi.stubEnv("OPENAI_API_KEY", "test");
       vi.stubEnv("OPENAI_MODEL", "gpt-5.4-mini");
-      const content = JSON.stringify({ text: "Aprendamos con un ejemplo.", blocks: [flashcard] });
-      const fetchOpenAI = vi.fn<typeof fetch>(async () => new Response([
-        `data: ${JSON.stringify({ type: "response.output_text.delta", delta: content })}\n\n`,
-        'data: {"type":"response.completed"}\n\n',
-      ].join(""), { headers: { "Content-Type": "text/event-stream" } }));
+      const fetchOpenAI = vi.fn<typeof fetch>(async (_url, init) => {
+        const body = JSON.parse(String(init?.body));
+        const context = JSON.parse(body.input);
+        const output = context.task ? {
+          text: "Aprendamos con un ejemplo.", blocks: [flashcard],
+          assessment: context.task === "lesson" ? assessment("Pregunta del turno") : null,
+        } : curriculum(context.goal);
+        return new Response([
+          `data: ${JSON.stringify({ type: "response.output_text.delta", delta: JSON.stringify(output) })}\n\n`,
+          'data: {"type":"response.completed"}\n\n',
+        ].join(""), { headers: { "Content-Type": "text/event-stream" } });
+      });
       vi.stubGlobal("fetch", fetchOpenAI);
       const { sessionId } = await start();
       const result = await turn(sessionId, sessionId);
-      expect(fetchOpenAI).toHaveBeenCalledTimes(1);
+      expect(fetchOpenAI).toHaveBeenCalledTimes(2);
       const requestBody = (index: number) => JSON.parse(String(fetchOpenAI.mock.calls[index][1]?.body));
       expect(requestBody(0)).not.toHaveProperty("reasoning");
+      expect(requestBody(0).text.format.name).toBe("curriculum");
+      expect(requestBody(1).text.format.name).toBe("tutor_turn");
       expect(result.message).toMatchObject({ text: "Aprendamos con un ejemplo.", origin: "model" });
       expect(result.message.presentation?.blocks.map(({ type }) => type)).toEqual(["flashcard", "quiz"]);
       expect((await load(sessionId)).messages.at(-1)).toEqual(result.message);
 
       vi.stubEnv("OPENAI_REASONING_EFFORT", " xhigh ");
       await turn(sessionId, uuid(), "¿Puedes usar otro ejemplo?");
-      expect(requestBody(1)).toMatchObject({ reasoning: { effort: "xhigh" } });
-      expect(requestBody(1).max_output_tokens).toBeGreaterThan(requestBody(0).max_output_tokens);
-      expect(JSON.parse(requestBody(1).input)).not.toHaveProperty("reasoningEffort");
+      expect(requestBody(2)).toMatchObject({ reasoning: { effort: "xhigh" } });
+      expect(requestBody(2).max_output_tokens).toBeGreaterThan(requestBody(1).max_output_tokens);
+      expect(JSON.parse(requestBody(2).input)).not.toHaveProperty("reasoningEffort");
 
       vi.stubEnv("OPENAI_REASONING_EFFORT", "");
       await turn(sessionId, uuid(), "¿Puedes explicarlo otra vez?");
-      expect(requestBody(2)).not.toHaveProperty("reasoning");
+      expect(requestBody(3)).not.toHaveProperty("reasoning");
     });
 
-    it("transmite el texto, guarda los bloques y añade la pregunta revisada", async () => {
+    it("transmite el texto, persiste bloques y publica solo la proyección de la pregunta generada", async () => {
       const { sessionId, partials, result } = await run({
         async *streamTurn(context) {
           expect(context).toMatchObject({ task: "lesson", allowedConcept: { title: "Números y operaciones" }, minutesAvailable: 20 });
           yield { type: "text", delta: "Hola" };
           yield { type: "text", delta: " mundo" };
           yield { type: "block", block: flashcard };
+          yield { type: "assessment", question: assessment("Una evaluación nueva") };
         },
       });
       expect(partials).toEqual(["Hola", "Hola mundo", "Hola mundo"]);
       expect(result.message.origin).toBe("model");
       const [card, quiz] = result.message.presentation!.blocks;
-      expect(quiz.type).toBe("quiz");
+      expect(quiz).toMatchObject({ type: "quiz", question: "Una evaluación nueva" });
+      expect(JSON.stringify(result)).not.toMatch(/answer|feedback|Explicación privada/);
+      if (quiz.type !== "quiz") throw new Error("Falta la pregunta");
+      expect((await (await submit(sessionId, quiz.activityId!, answerTo(quiz))).json()).feedback).toEqual({
+        result: "correct", message: "Explicación privada de la opción correcta",
+      });
       if (card.type !== "flashcard") throw new Error("Falta la tarjeta");
       const reveal = { eventId: uuid(), sessionId, activityId: card.activityId, action: "flashcard.reveal", payload: {} };
       expect((await postEvent(post(reveal))).status).toBe(200);
       expect((await load(sessionId)).messages.at(-1)).toEqual(result.message);
     });
 
-    it("reintenta una vez una salida inválida y luego usa el respaldo", async () => {
+    it("reintenta una vez una salida inválida y no guarda el turno parcial", async () => {
       vi.spyOn(console, "error").mockImplementation(() => undefined);
       let calls = 0;
-      const { result } = await run({
+      const { sessionId } = await start();
+      const controller = new AbortController();
+      const { learnerId } = (await getIdentity())!;
+      const events = await startTurn(learnerId, { sessionId, turnId: uuid(), text: "Hola" }, controller.signal, {
         async *streamTurn() {
           calls++;
           yield { type: "text", delta: "A medias" };
           throw new InvalidOutputError("json");
         },
-      }, "Hola");
+      });
+      await expect(readTurn(streamEvents(events, controller), () => undefined)).rejects.toThrow("No pudimos generar");
       expect(calls).toBe(2);
-      expect(result.message.origin).toBe("curated");
-      expect(result.message.text).not.toContain("A medias");
-      expect(result.message.text).toContain("no está disponible");
+      expect((await load(sessionId)).messages.map(({ text }) => text)).toEqual(["Comprender el descenso del gradiente", "Hola"]);
     });
 
     it("descarta una respuesta cancelada y guarda el mensaje del estudiante", async () => {

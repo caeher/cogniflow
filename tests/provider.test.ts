@@ -63,14 +63,26 @@ describe("proveedor del tutor", () => {
     await expect(collect(provider)).rejects.toThrow(InvalidOutputError);
   });
 
-  it("pide salida estructurada sin ofrecer quizzes", async () => {
+  it("pide la evaluación en un campo privado y restringe los bloques públicos", async () => {
     const { provider, request } = fakeProvider([JSON.stringify({ text, blocks: [] })]);
     await collect(provider);
     const body = request.mock.calls[0][0];
-    expect(body).toMatchObject({ stream: true, output_config: { effort: "low", format: { type: "json_schema" } } });
+    expect(body).toMatchObject({ stream: true, output_config: { format: { type: "json_schema" } } });
     const schema = JSON.stringify(body.output_config.format.schema);
     expect(schema).toContain("flashcard");
     expect(schema).not.toContain("quiz");
+    expect(schema).toContain("assessment");
+    expect(schema).toContain("answerIndex");
+  });
+
+  it("recibe la salida del onboarding estructurada de Claude", async () => {
+    const output = { goalConcept: "historia", introduction: "Una ruta breve", concepts: [], diagnostic: [] };
+    const { provider, request } = fakeProvider(slices(JSON.stringify(output), 5));
+    const input = { goal: "Historia", language: "es", declaredLevel: "basico" } as const;
+    expect(await provider.generateCurriculum(input, new AbortController().signal)).toEqual(output);
+    const body = request.mock.calls[0][0];
+    expect(JSON.parse(body.messages[0].content)).toEqual(input);
+    expect(body.output_config.format.schema.properties).toHaveProperty("diagnostic");
   });
 });
 
