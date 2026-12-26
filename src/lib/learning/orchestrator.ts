@@ -325,6 +325,7 @@ type Turn = {
   history: Message[];
   recentQuestions: string[];
 };
+type TurnProvider = Pick<TutorProvider, "streamTurn">;
 
 /**
  * Prepara el turno y devuelve sus eventos. Los errores previstos (404, 429) se lanzan aquí,
@@ -334,7 +335,7 @@ export async function startTurn(
   learnerId: string,
   input: TurnInput,
   signal: AbortSignal,
-  provider: TutorProvider | null = getProvider(),
+  provider: TurnProvider | null = getProvider(),
 ): Promise<AsyncGenerator<TurnEvent>> {
   const db = await getDb();
   const turn = await db.transaction(async (tx): Promise<Turn | TurnResult> => {
@@ -378,7 +379,7 @@ async function* generate(
   learnerId: string,
   input: TurnInput,
   turn: Turn,
-  provider: TutorProvider | null,
+  provider: TurnProvider | null,
   signal: AbortSignal,
 ): AsyncGenerator<TurnEvent> {
   for (let attempt = 0; provider && !signal.aborted && attempt < 2; attempt++) {
@@ -565,13 +566,12 @@ async function readEvidence(tx: Queryable, learnerId: string, limit: number, ses
      ORDER BY t.created_at DESC LIMIT $2`,
     [learnerId, limit, sessionId],
   );
-  return Promise.all(rows.map(async ({ id, concept, session_id, question_id, result, created_at }) => ({
-    id,
-    concept,
-    activity: (await readQuestion(tx, session_id, question_id))?.question ?? conceptTitle(concept),
-    result,
-    createdAt: created_at,
-  })));
+  const evidence: Evidence[] = [];
+  for (const { id, concept, session_id, question_id, result, created_at } of rows) {
+    const question = await readQuestion(tx, session_id, question_id);
+    evidence.push({ id, concept, activity: question?.question ?? conceptTitle(concept), result, createdAt: created_at });
+  }
+  return evidence;
 }
 
 async function readRecentQuestions(tx: Queryable, sessionId: string, concept: string): Promise<string[]> {
@@ -580,6 +580,10 @@ async function readRecentQuestions(tx: Queryable, sessionId: string, concept: st
      ORDER BY created_at DESC LIMIT 8`,
     [sessionId, concept],
   );
-  const questions = await Promise.all(rows.map(({ question_id }) => readQuestion(tx, sessionId, question_id)));
-  return questions.flatMap((item) => item ? [item.question] : []);
+  const questions: string[] = [];
+  for (const { question_id } of rows) {
+    const item = await readQuestion(tx, sessionId, question_id);
+    if (item) questions.push(item.question);
+  }
+  return questions;
 }
