@@ -85,6 +85,12 @@ Pantallas (src/app) y componentes (src/components)
 
 Si el proveedor devuelve una salida inválida, se reintenta una vez. Si la generación falla, el estudiante puede reintentar desde el mismo punto. Las sesiones y turnos guardados se pueden consultar aunque el proveedor esté caído.
 
+### Fórmulas y diagramas del tutor
+
+- Matemáticas con LaTeX. Usa `$x^2$` en línea o rodea la expresión con `$$` en líneas separadas para mostrarla en bloque.
+- Química con KaTeX y `mhchem`. Por ejemplo, `$\ce{2H2 + O2 -> 2H2O}$` muestra los subíndices y la flecha de reacción.
+- Pide un diagrama de flujo o un mapa conceptual sobre el concepto de la sesión. El diagrama admite ramas, flechas rotuladas, zoom y una vista textual de las conexiones. El Perfil A de la demo incluye un ejemplo sobre la pendiente.
+
 ### Probar con otro PostgreSQL
 
 `TEST_DATABASE_URL=postgres://… npm test` usa ese servidor en vez de PGlite. Debe ser una base vacía y desechable.
