@@ -46,7 +46,8 @@ export function getProvider(): TutorProvider | null {
   }
   const apiKey = process.env.ANTHROPIC_API_KEY?.trim() || process.env.LLM_API_KEY?.trim();
   if (!apiKey) return null;
-  return createProvider(new Anthropic({ apiKey, timeout: TIMEOUT, maxRetries: 1 }), process.env.LLM_MODEL?.trim() || "claude-opus-5-6");
+  const model = process.env.ANTHROPIC_MODEL?.trim() || process.env.LLM_MODEL?.trim() || "claude-opus-5-6";
+  return createProvider(new Anthropic({ apiKey, timeout: TIMEOUT, maxRetries: 1 }), model);
 }
 
 export function createOpenAIProvider(client: OpenAI, model: string, effort?: ReasoningEffort): TutorProvider {
