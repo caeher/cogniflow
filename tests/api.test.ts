@@ -511,14 +511,91 @@ describe.each(["sqlite", "postgres"] as const)("API de aprendizaje en %s", (kind
       expect((await load(sessionId)).messages.at(-1)).toEqual(result.message);
 
       vi.stubEnv("OPENAI_REASONING_EFFORT", " xhigh ");
-      await turn(sessionId, uuid(), "¿Puedes usar otro ejemplo?");
+      const reply = await turn(sessionId, uuid(), "¿Puedes usar otro ejemplo?");
       expect(requestBody(2)).toMatchObject({ reasoning: { effort: "xhigh" } });
+      expect(requestBody(2).text.format.schema.properties.assessment.anyOf).toContainEqual({ type: "null" });
+      expect(reply.message.presentation?.blocks.map(({ type }) => type)).toEqual(["flashcard"]);
       expect(requestBody(2).max_output_tokens).toBeGreaterThan(requestBody(1).max_output_tokens);
       expect(JSON.parse(requestBody(2).input)).not.toHaveProperty("reasoningEffort");
 
       vi.stubEnv("OPENAI_REASONING_EFFORT", "");
       await turn(sessionId, uuid(), "¿Puedes explicarlo otra vez?");
       expect(requestBody(3)).not.toHaveProperty("reasoning");
+    });
+
+    it.each([true, false])("conserva la lección de química con un segundo intento válido: %s", async (validReplacement) => {
+      const goal = "Estequiometría del agua";
+      const route = curriculum(goal);
+      route.concepts[0].title = "Conservación de átomos";
+      generation.mockResolvedValueOnce(route);
+      const { sessionId } = await start(goal);
+      providerSpy.mockRestore();
+      vi.stubEnv("OPENAI_API_KEY", "test");
+      const output = {
+        text: String.raw`La reacción es $\ce{2H2 + O2 -> 2H2O}$.`,
+        blocks: [{
+          type: "chart", title: "Proporción molar", xLabel: "Sustancia", yLabel: "Cantidad (mol)",
+          points: [{ label: "H₂", value: 2 }, { label: "O₂", value: 1 }, { label: "H₂O", value: 2 }],
+        }],
+        assessment: { ...assessment("Pregunta inválida"), answerIndex: 9 },
+      };
+      const question = "¿Cuántos átomos de oxígeno hay en 3 moléculas de CO₂?";
+      const replacement = {
+        question,
+        answerIndex: validReplacement ? 1 : 9,
+        options: [
+          { label: "3", feedback: "Hay dos átomos de oxígeno por molécula." },
+          { label: "6", feedback: "Tres moléculas por dos átomos de oxígeno dan seis." },
+          { label: "9", feedback: "Ese conteo incluye también los átomos de carbono." },
+        ],
+      };
+      const stream = (body: unknown) => new Response([
+        `data: ${JSON.stringify({ type: "response.output_text.delta", delta: JSON.stringify(body) })}\n\n`,
+        'data: {"type":"response.completed"}\n\n',
+      ].join(""), { headers: { "Content-Type": "text/event-stream" } });
+      const fetchOpenAI = vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(stream(output))
+        .mockResolvedValueOnce(stream(replacement));
+      vi.stubGlobal("fetch", fetchOpenAI);
+      const partials: string[] = [];
+      const result = await readTurn(await postTurn(post({ sessionId, turnId: sessionId })), ({ text }) => partials.push(text));
+
+      expect(fetchOpenAI).toHaveBeenCalledTimes(2);
+      const request = JSON.parse(String(fetchOpenAI.mock.calls[1][1]?.body));
+      expect(request.text.format).toMatchObject({ name: "tutor_assessment", strict: true });
+      expect(JSON.parse(request.input)).toMatchObject({ allowedConcept: { title: "Conservación de átomos" }, lessonText: output.text });
+      expect(partials).toEqual([output.text, output.text]);
+      expect(result.message).toMatchObject({ text: output.text, origin: "model" });
+      const [chart, quiz] = result.message.presentation!.blocks;
+      expect(chart).toEqual({
+        type: "chart", title: "Proporción molar", xLabel: "Sustancia", yLabel: "Cantidad (mol)",
+        labels: ["H₂", "O₂", "H₂O"], values: [2, 1, 2],
+      });
+      if (validReplacement) {
+        expect(quiz).toMatchObject({ type: "quiz", question });
+        if (quiz?.type !== "quiz") throw new Error("Falta el quiz de química");
+        const selected = quiz.options.find(({ label }) => label === "6")!;
+        expect((await (await submit(sessionId, quiz.activityId!, selected.id)).json()).feedback.result).toBe("correct");
+      } else {
+        expect(quiz).toBeUndefined();
+      }
+      expect(JSON.stringify(result)).not.toMatch(/answerIndex|feedback|Pregunta inválida/);
+      expect((await load(sessionId)).messages.at(-1)).toEqual(result.message);
+    });
+
+    it("publica una práctica evaluable cuando se pide en el chat", async () => {
+      const request = "Dame un ejercicio para practicar";
+      const question = "¿Cuánto vale 2²?";
+      const { result, sessionId } = await run({
+        async *streamTurn(context) {
+          expect(context).toMatchObject({ task: "reply", studentMessage: request });
+          yield { type: "text", delta: "Elige una opción en el ejercicio." };
+          yield { type: "assessment", question: assessment(question) };
+        },
+      }, request);
+      expect(result.message.presentation?.blocks).toEqual([expect.objectContaining({ type: "quiz", question })]);
+      expect(JSON.stringify(result)).not.toMatch(/answerIndex|feedback/);
+      expect((await load(sessionId)).messages.at(-1)).toEqual(result.message);
     });
 
     it("transmite el texto, persiste bloques y publica solo la proyección de la pregunta generada", async () => {

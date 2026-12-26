@@ -33,9 +33,11 @@ async function collect(provider: TutorProvider) {
 const slices = (text: string, size: number) => text.match(new RegExp(`[\\s\\S]{1,${size}}`, "g"))!;
 const textOf = (chunks: TutorChunk[]) => chunks.map((chunk) => (chunk.type === "text" ? chunk.delta : "")).join("");
 
-const text = 'Línea 1\n\n$$\\frac{a}{b}$$ y "comillas" con ñ';
+const text = 'Línea 1\n\n$$\\frac{a}{b}$$ y "comillas" con ñ. Agua: $\\ce{H2O}$.';
 const card = { type: "flashcard", front: "¿f′(x²)?", back: "2x" };
-const chart = { type: "chart", title: "T", xLabel: "x", yLabel: "y", labels: ["a", "b"], values: [1, 2.5] };
+const chartLabels = { type: "chart", title: "T", xLabel: "x", yLabel: "y" };
+const chart = { ...chartLabels, points: [{ label: "a", value: 1 }, { label: "b", value: 2.5 }] };
+const publicChart = { ...chartLabels, labels: ["a", "b"], values: [1, 2.5] };
 const diagram = {
   type: "diagram",
   title: "Cambios de estado",
@@ -49,13 +51,13 @@ describe("proveedor del tutor", () => {
     const chunks = await collect(provider);
     expect(textOf(chunks)).toBe(text);
     expect(chunks.filter(({ type }) => type === "block")).toEqual([
-      { type: "block", block: card }, { type: "block", block: chart }, { type: "block", block: diagram },
+      { type: "block", block: card }, { type: "block", block: publicChart }, { type: "block", block: diagram },
     ]);
   });
 
   it("descarta los bloques que no cumplen el esquema y limita su número", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const broken = { ...chart, values: [1] };
+    const broken = { ...chart, points: [{ label: "a" }] };
     const { provider } = fakeProvider([JSON.stringify({ text, blocks: [broken, card, card, card] })]);
     expect((await collect(provider)).filter(({ type }) => type === "block")).toHaveLength(2);
   });
@@ -82,6 +84,8 @@ describe("proveedor del tutor", () => {
     await collect(provider);
     const body = request.mock.calls[0][0];
     expect(body).toMatchObject({ stream: true, output_config: { format: { type: "json_schema" } } });
+    const assessment = body.output_config.format.schema.properties.assessment;
+    expect(assessment).toMatchObject({ type: "object", required: expect.arrayContaining(["question", "answerIndex", "options"]) });
     const schema = JSON.stringify(body.output_config.format.schema);
     expect(schema).toContain("flashcard");
     expect(schema).not.toContain("quiz");
@@ -127,7 +131,7 @@ describe("tutor con OpenAI Responses", () => {
     }), 3));
     const chunks = await collect(provider);
     expect(textOf(chunks)).toBe(text);
-    expect(chunks.filter(({ type }) => type === "block")).toEqual([{ type: "block", block: card }, { type: "block", block: chart }]);
+    expect(chunks.filter(({ type }) => type === "block")).toEqual([{ type: "block", block: card }, { type: "block", block: publicChart }]);
     const [url, body] = request.mock.calls[0];
     expect(url).toBe("https://api.openai.com/v1/responses");
     expect(body).toMatchObject({
@@ -139,6 +143,10 @@ describe("tutor con OpenAI Responses", () => {
     });
     expect(JSON.stringify(body.text.format.schema)).toContain('"anyOf"');
     expect(JSON.stringify(body.text.format.schema)).not.toMatch(/"quiz"|"activityId"|"oneOf"/);
+    expect(body.text.format.schema.properties.assessment).toMatchObject({
+      type: "object",
+      properties: { answerIndex: { type: "integer" }, options: { minItems: 3, maxItems: 5 } },
+    });
   });
 
   it.each(["response.refusal.delta", "response.incomplete", ""])("rechaza un turno sin confirmación de fin (%s)", async (terminal) => {
