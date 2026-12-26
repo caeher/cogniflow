@@ -13,3 +13,16 @@ export const levels = [
   { value: "intermedio", label: "Lo he practicado", description: "Resuelvo ejercicios sencillos por mi cuenta." },
   { value: "avanzado", label: "Lo domino", description: "Quiero repasar o llegar más lejos." },
 ];
+
+export const englishTopics = [
+  { id: "descenso", title: "Gradient descent", description: "How a model learns, step by step.", goal: "Understand gradient descent" },
+  { id: "derivadas", title: "Derivatives", description: "The slope at a specific point.", goal: "Understand what a derivative is and what it is for" },
+  { id: "funciones", title: "Functions and slope", description: "How one quantity changes with another.", goal: "Understand functions and their slope" },
+  { id: "perdida", title: "Loss function", description: "How a model's error is measured.", goal: "Understand what a loss function measures" },
+];
+export const englishLevels = [
+  { value: "cero", label: "Starting from scratch", description: "I haven't studied it or don't remember it." },
+  { value: "basico", label: "I know the basics", description: "The terms sound familiar, but I struggle to apply them." },
+  { value: "intermedio", label: "I've practiced it", description: "I can solve simple exercises on my own." },
+  { value: "avanzado", label: "I'm confident", description: "I want to review or go further." },
+];

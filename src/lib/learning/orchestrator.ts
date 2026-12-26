@@ -295,7 +295,7 @@ export async function handleEvent(learnerId: string, event: EventInput): Promise
       const question = activity.question_id && await readQuestion(tx, event.sessionId, activity.question_id);
       if (activity.type !== "quiz" || !question) throw new RequestError(400, "La actividad no es una pregunta");
       const session = (await findSession(tx, learnerId, event.sessionId))!;
-      const feedback = await recordAttempt(tx, learnerId, activity.id, question, event.payload, now);
+      const feedback = await recordAttempt(tx, learnerId, activity.id, question, event.payload, now, session.language);
       const mastery = await readMastery(tx, learnerId, graphOf(session).concepts);
       result = { feedback, mastery, nextPlan: planFor(session, mastery) };
     } else if (activity.type !== (event.action === "flashcard.reveal" ? "flashcard" : "gradient")) {
@@ -318,6 +318,7 @@ async function recordAttempt(
   question: Question,
   { optionId, hintUsed }: { optionId: string; hintUsed: boolean },
   now: string,
+  language: Language,
 ): Promise<Feedback> {
   const option = question.options.find(({ id }) => id === optionId);
   if (!option) throw new RequestError(400, "La opción no existe");
@@ -332,7 +333,7 @@ async function recordAttempt(
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (activity_id) DO NOTHING RETURNING id`,
     [crypto.randomUUID(), activityId, learnerId, question.concept, question.id, optionId, result, now],
   );
-  if (!scored.length) return { result, message: `${option.feedback} Esta repetición no cambia tu dominio.` };
+  if (!scored.length) return { result, message: `${option.feedback} ${language === "en" ? "This repetition does not change your mastery." : "Esta repetición no cambia tu dominio."}` };
 
   const [current] = await readMastery(tx, learnerId, [{ slug: question.concept }]);
   const next = applyAttempt(current, result, !seen, now);

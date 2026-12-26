@@ -25,3 +25,18 @@ const dateFormat = new Intl.DateTimeFormat("es-SV", {
   timeZone: "America/El_Salvador",
 });
 export const formatDate = (iso: string) => dateFormat.format(new Date(iso));
+
+export const englishMasteryLabels: typeof masteryLabels = {
+  unknown: { label: "No evidence", variant: "outline" },
+  reinforce: { label: "Needs practice", variant: "warning" },
+  practicing: { label: "Practicing", variant: "info" },
+  provisional: { label: "Provisional mastery", variant: "success" },
+};
+export const englishResultLabels: typeof resultLabels = {
+  correct: { label: "Correct", variant: "success" },
+  correct_with_hint: { label: "Correct with hint", variant: "info" },
+  incorrect: { label: "Needs practice", variant: "warning" },
+};
+export const formatLocalizedDate = (iso: string, language: "en" | "es") => new Intl.DateTimeFormat(language === "en" ? "en-US" : "es-SV", {
+  day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/El_Salvador",
+}).format(new Date(iso));

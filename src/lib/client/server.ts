@@ -1,4 +1,8 @@
 import "server-only";
+import { cookies } from "next/headers";
+import * as englishDemo from "@/lib/demo/fixtures-en";
+import { englishConcepts } from "@/lib/demo/graph-en";
+import type { Language } from "@/lib/learning/types";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { demoEvidence, demoSessions } from "@/lib/demo/fixtures";
@@ -40,7 +44,8 @@ export async function getSession(id: string): Promise<LearningSession | null> {
     const identity = await requirePageAccount();
     return identity ? orchestrator.getSession(identity.learnerId, id) : null;
   }
-  return demoSessions.find((session) => session.id === id) ?? null;
+  const locale = (await cookies()).get("cogniflow-language")?.value;
+  return (locale === "en" ? englishDemo.demoSessions : demoSessions).find((session) => session.id === id) ?? null;
 }
 
 export async function getProgress(profile: string, page: number): Promise<PaginatedProgress> {
@@ -49,15 +54,17 @@ export async function getProgress(profile: string, page: number): Promise<Pagina
     const identity = await requirePageAccount();
     return orchestrator.getProgress(identity?.learnerId ?? null, page, pageSize);
   }
-  const session = demoSessions.find(({ id }) => id === profile) ?? demoSessions[0];
-  const evidence = demoEvidence[session.id];
+  const en = (await cookies()).get("cogniflow-language")?.value === "en";
+  const sessions = en ? englishDemo.demoSessions : demoSessions;
+  const session = sessions.find(({ id }) => id === profile) ?? sessions[0];
+  const evidence = (en ? englishDemo.demoEvidence : demoEvidence)[session.id];
   const evidencePage = pageInfo(evidence.length, pageSize, page);
-  return { mastery: session.mastery, evidence: evidence.slice(evidencePage.offset, evidencePage.end), evidencePage, concepts };
+  return { mastery: session.mastery, evidence: evidence.slice(evidencePage.offset, evidencePage.end), evidencePage, concepts: en ? englishConcepts : concepts };
 }
 
 /** Sesiones del menú lateral: las propias o, en modo demo, las de ejemplo. */
 export async function getSessions() {
-  if (isDemo) return getDemoSessions();
+  if (isDemo) return getDemoSessions((await cookies()).get("cogniflow-language")?.value === "en" ? "en" : "es");
   const identity = await requirePageAccount();
   return identity ? orchestrator.listSessions(identity.learnerId) : [];
 }
@@ -66,21 +73,21 @@ export async function getSessionHistory(page: number) {
   const pageSize = 12;
   const identity = await requirePageAccount();
   if (identity) return orchestrator.getSessionHistory(identity.learnerId, page, pageSize);
-  const sessions = getDemoSessions().map((session) => ({ ...session, createdAt: null }));
+  const sessions = getDemoSessions((await cookies()).get("cogniflow-language")?.value === "en" ? "en" : "es").map((session) => ({ ...session, createdAt: null }));
   const info = pageInfo(sessions.length, pageSize, page);
   return { sessions: sessions.slice(info.offset, info.end), info };
 }
 
 /** Perfiles A y B. Vacío fuera del modo demo. */
-export function getDemoSessions() {
-  return isDemo ? demoSessions.map(({ id, title }) => ({ id, title })) : [];
+export function getDemoSessions(locale: Language = "es") {
+  return isDemo ? (locale === "en" ? englishDemo.demoSessions : demoSessions).map(({ id, title }) => ({ id, title })) : [];
 }
 
 /** Ruta fija del onboarding en modo demo. Con la API, la ruta llega al crear la sesión. */
-export function getDemoPlan() {
-  return isDemo ? demoSessions[0].plan : null;
+export function getDemoPlan(locale: Language = "es") {
+  return isDemo ? (locale === "en" ? englishDemo.demoSessions : demoSessions)[0].plan : null;
 }
 
-export function getGraph() {
-  return { concepts, prerequisites };
+export function getGraph(locale: Language = "es") {
+  return { concepts: isDemo && locale === "en" ? englishConcepts : concepts, prerequisites };
 }
