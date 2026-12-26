@@ -30,11 +30,14 @@ export async function openDb(config: DbConfig): Promise<Db> {
 // En desarrollo los módulos se recargan: la conexión se conserva fuera de ellos.
 const shared = globalThis as typeof globalThis & { cogniflowDb?: Promise<Db> };
 
-/** Conexión compartida del proceso, con las migraciones aplicadas. */
+/** Conexión compartida del proceso. Vuelve a aplicar migraciones pendientes tras recargar módulos. */
 export function getDb(): Promise<Db> {
   shared.cogniflowDb ??= openDb({ DATABASE_URL: process.env.DATABASE_URL, SQLITE_PATH: process.env.SQLITE_PATH }).catch((error) => {
     shared.cogniflowDb = undefined; // La siguiente petición vuelve a intentarlo.
     throw error;
   });
-  return shared.cogniflowDb;
+  return shared.cogniflowDb.then(async (db) => {
+    await migrate(db);
+    return db;
+  });
 }
