@@ -2,7 +2,6 @@ import "server-only";
 import { createHash, randomInt } from "node:crypto";
 import { z } from "zod";
 import type { Queryable } from "@/lib/db";
-import type { Block } from "@/lib/genui/schema";
 
 /**
  * Preguntas privadas de CogniFlow. El banco original permite corregir actividades guardadas
@@ -248,66 +247,3 @@ export const questions: Question[] = [
 ];
 
 export const questionsById = new Map(questions.map((item) => [item.id, item]));
-
-/** Lección de respaldo por concepto, para cuando no hay modelo o su respuesta no sirve. */
-export const lessons: Record<string, { text: string; blocks: Block[] }> = {
-  numeros: {
-    text: "### Signos y orden de las operaciones\n\nPrimero van las potencias, luego los productos y al final las sumas y restas.\n\n**Ejemplo.** $5 - 2 \\cdot 3 = 5 - 6 = -1$.\n\nRestar un negativo equivale a sumar: $4 - (-2) = 6$.",
-    blocks: [{ type: "flashcard", front: "¿Qué signo tiene el producto de dos números negativos?", back: "Positivo. Por ejemplo, (−2)·(−4) = 8." }],
-  },
-  funciones: {
-    text: "### Una entrada, una salida\n\nUna función asigna a cada entrada exactamente una salida.\n\n**Ejemplo.** Si $f(x) = 3x - 2$, entonces $f(4) = 3 \\cdot 4 - 2 = 10$.\n\nDos entradas distintas sí pueden dar la misma salida.",
-    blocks: [
-      { type: "chart", title: "Valores de f(x) = x²", xLabel: "x", yLabel: "f(x)", labels: ["-3", "-2", "-1", "0", "1", "2", "3"], values: [9, 4, 1, 0, 1, 4, 9] },
-      { type: "flashcard", front: "En f(x) = x², ¿qué tienen en común f(2) y f(−2)?", back: "Ambas valen 4: dos entradas pueden compartir salida." },
-    ],
-  },
-  vectores: {
-    text: "### Varias cantidades juntas\n\nUn vector agrupa números en orden. Se suman componente a componente.\n\n**Ejemplo.** $(2, 1) + (1, 4) = (3, 5)$.\n\nMultiplicar por un número escala todas las componentes: $3 \\cdot (2, 1) = (6, 3)$.",
-    blocks: [{ type: "flashcard", front: "¿Cómo se calcula la longitud de (x, y)?", back: "Con Pitágoras: la raíz cuadrada de x² + y²." }],
-  },
-  pendiente: {
-    text: "### La pendiente mide el cambio\n\nEs lo que sube la función dividido entre lo que avanza $x$:\n\n$$m = \\frac{y_2 - y_1}{x_2 - x_1}$$\n\n**Ejemplo.** Una recta pasa por $(1, 3)$ y $(3, 11)$. Sube 8 mientras avanza 2, así que su pendiente es $8 \\div 2 = 4$.",
-    blocks: [{ type: "flashcard", front: "¿Qué indica una pendiente negativa?", back: "Que la función baja cuando x aumenta." }],
-  },
-  perdida: {
-    text: "### Un número para el error\n\nLa función de pérdida resume cuánto se equivoca un modelo. Una habitual es el error cuadrático:\n\n$$(\\text{real} - \\text{predicho})^2$$\n\n**Ejemplo.** Si el valor real es 10 y el modelo predice 7, el error cuadrático es $3^2 = 9$.",
-    blocks: [
-      { type: "chart", title: "Error cuadrático según la diferencia", xLabel: "Diferencia", yLabel: "Error cuadrático", labels: ["0", "1", "2", "3"], values: [0, 1, 4, 9] },
-      { type: "flashcard", front: "¿Por qué se eleva la diferencia al cuadrado?", back: "Para que los errores de signo contrario no se cancelen y los grandes pesen más." },
-    ],
-  },
-  derivadas: {
-    text: "### La pendiente en un punto\n\nEn una curva, la pendiente cambia de un punto a otro. La derivada $f'(x)$ da la pendiente en cada uno.\n\n**Ejemplo.** Si $f(x) = x^2$, entonces $f'(x) = 2x$. En $x = 1$ la pendiente es 2 y en $x = 5$ es 10.",
-    blocks: [{ type: "flashcard", front: "¿Cuál es la derivada de x³?", back: "3x²: el exponente baja multiplicando y se reduce en 1." }],
-  },
-  descenso: {
-    text: "### Bajar siguiendo la pendiente\n\nEn cada paso restamos una fracción de la derivada:\n\n$$x_{\\text{nuevo}} = x - \\eta \\cdot f'(x)$$\n\n**Ejemplo.** Con $f(x) = x^2$, $x = 5$ y $\\eta = 0.1$: $f'(5) = 10$, así que $x$ pasa a $5 - 1 = 4$.\n\nMueve los controles y observa la trayectoria.",
-    blocks: [{ type: "gradient", initialX: 4, learningRate: 0.15, iterations: 6 }],
-  },
-  tasa: {
-    text: "### El tamaño del paso\n\nLa tasa de aprendizaje $\\eta$ decide cuánto se avanza. Si es muy pequeña, el avance es lento; si es muy grande, el método puede oscilar o divergir.\n\nPrueba en el simulador con $\\eta = 0.05$, $\\eta = 1$ y $\\eta = 1.1$.",
-    blocks: [
-      { type: "gradient", initialX: 4, learningRate: 0.05, iterations: 10 },
-      { type: "chart", title: "Pérdida tras 6 iteraciones, desde x = 4", xLabel: "Tasa de aprendizaje (η)", yLabel: "Pérdida f(x)", labels: ["η = 0.05", "η = 0.15"], values: [4.52, 0.22] },
-    ],
-  },
-};
-
-/** Palabras que relacionan un objetivo escrito a mano con un concepto. Gana la primera coincidencia. */
-const keywords: [concept: string, pattern: RegExp][] = [
-  ["tasa", /tasa de aprendizaje|learning rate/],
-  ["descenso", /descenso|gradiente|gradient/],
-  ["perdida", /perdida|\bloss\b|error cuadratico/],
-  ["derivadas", /derivad|derivative/],
-  ["pendiente", /pendiente|slope/],
-  ["vectores", /vector/],
-  ["funciones", /funcion|function/],
-  ["numeros", /numero|aritmetica|operaciones|number|arithmetic/],
-];
-
-/** `null` si el objetivo no corresponde a ningún concepto del grafo. */
-export function matchGoal(goal: string): string | null {
-  const text = goal.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
-  return keywords.find(([, pattern]) => pattern.test(text))?.[0] ?? null;
-}

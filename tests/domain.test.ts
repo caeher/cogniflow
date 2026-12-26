@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { blockSchema } from "@/lib/genui/schema";
 import { concepts, prerequisites } from "@/lib/learning/graph";
 import { applyAttempt, masteryStatus } from "@/lib/learning/mastery";
 import { buildPlan, orderedPrerequisites, selectNextConcept } from "@/lib/learning/prerequisites";
-import { lessons, matchGoal, questions } from "@/lib/learning/questions";
+import { questions } from "@/lib/learning/questions";
 import type { Mastery } from "@/lib/learning/types";
 import { demoSessions } from "@/lib/demo/fixtures";
 
@@ -54,26 +53,14 @@ describe("prerrequisitos", () => {
   });
 });
 
-describe("contenido revisado", () => {
-  it.each(concepts.map(({ slug }) => slug))("%s tiene preguntas suficientes y lección válida", (slug) => {
+describe("preguntas de sesiones anteriores", () => {
+  it.each(concepts.map(({ slug }) => slug))("%s conserva las claves de su banco anterior", (slug) => {
     const own = questions.filter(({ concept }) => concept === slug);
     expect(own.length).toBeGreaterThanOrEqual(3);
     for (const { answer, options } of own) expect(options.map(({ id }) => id)).toContain(answer);
-    expect(lessons[slug].text).toBeTruthy();
-    for (const block of lessons[slug].blocks) blockSchema.parse(block);
   });
 
   it("tiene ids únicos", () => {
     expect(new Set(questions.map(({ id }) => id)).size).toBe(questions.length);
-  });
-
-  it.each([
-    ["Quiero entender el descenso del gradiente", "descenso"],
-    ["¿Cómo elijo la tasa de aprendizaje?", "tasa"],
-    ["Entender qué mide una función de pérdida", "perdida"],
-    ["How do derivatives work?", "derivadas"],
-    ["Regla de la cadena", null],
-  ])("relaciona «%s» con %s", (goal, concept) => {
-    expect(matchGoal(goal)).toBe(concept);
   });
 });
