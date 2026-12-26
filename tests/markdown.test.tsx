@@ -12,6 +12,23 @@ describe("Markdown", () => {
     expect(container.querySelector(".katex")).toBeTruthy();
   });
 
+  it.each([false, true])("muestra química en línea y en bloque (streaming: %s)", (streaming) => {
+    const source = [
+      String.raw`El ion $\ce{H3O+}$ participa en la reacción.`,
+      "",
+      "$$",
+      String.raw`\ce{CH3COOH + H2O <=> CH3COO- + H3O+}`,
+      "$$",
+    ].join("\n");
+    const { container } = render(<Markdown streaming={streaming}>{source}</Markdown>);
+    const inline = container.querySelector("p .katex math");
+    const display = container.querySelector(".katex-display math");
+    expect(inline?.querySelector("msub, msubsup")).toBeTruthy();
+    expect(inline?.querySelector("msup, msubsup")).toBeTruthy();
+    expect(display?.querySelector("msub")).toBeTruthy();
+    expect(display?.textContent).toContain("⇌");
+  });
+
   it("cierra el formato a medio escribir", () => {
     const { container } = render(<Markdown streaming>{"Una **palabra a med"}</Markdown>);
     expect(container.textContent).not.toContain("**");

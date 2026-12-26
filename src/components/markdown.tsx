@@ -1,5 +1,6 @@
 "use client";
 
+import "katex/contrib/mhchem";
 import "katex/dist/katex.min.css";
 import "streamdown/styles.css";
 import { createMathPlugin } from "@streamdown/math";
@@ -28,7 +29,7 @@ export function Markdown({ children, streaming = false }: { children: string; st
       skipHtml
       disallowedElements={["img"]}
       // Streamdown enmarca tablas y código con el color de la barra lateral, que aquí es oscura.
-      className="min-w-0 text-sm leading-relaxed [--color-sidebar:var(--muted)] [--sidebar:var(--muted)]"
+      className="min-w-0 text-sm leading-relaxed [--color-sidebar:var(--muted)] [--sidebar:var(--muted)] [&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden [&_.katex-display>.katex]:w-max [&_.katex-display>.katex]:min-w-full"
     >
       {children}
     </Streamdown>
