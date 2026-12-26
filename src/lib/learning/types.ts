@@ -1,4 +1,5 @@
 import type { Presentation } from "@/lib/genui/schema";
+import type { PageInfo } from "@/lib/pagination";
 
 export type Language = "es" | "en";
 export type MasteryStatus = "unknown" | "reinforce" | "practicing" | "provisional";
@@ -51,6 +52,9 @@ export type Evidence = {
 };
 
 export type Progress = { mastery: Mastery[]; evidence: Evidence[]; concepts?: Concept[] };
+export type PaginatedProgress = Progress & { evidencePage: PageInfo };
+
+export type SessionSummary = { id: string; title: string; createdAt: string | null };
 
 /** Pregunta pública: sin respuesta correcta. */
 export type DiagnosticQuestion = {

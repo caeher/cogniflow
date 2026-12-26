@@ -5,6 +5,7 @@ import type { TutorContext } from "@/lib/ai/prompts";
 import { getProvider, InvalidOutputError, type TutorProvider } from "@/lib/ai/provider";
 import { getDb, type Queryable } from "@/lib/db";
 import { presentationSchema, type Block } from "@/lib/genui/schema";
+import { pageInfo } from "@/lib/pagination";
 import type { CreateSessionInput, CreateSessionResult, DeclaredLevel, EventInput, EventResult, OnboardingDraft, TurnEvent, TurnInput, TurnResult } from "./contracts";
 import { RequestError } from "./errors";
 import { concepts, conceptTitle, prerequisites } from "./graph";
@@ -12,7 +13,7 @@ import { applyAttempt, masteryStatus } from "./mastery";
 import { buildPlan } from "./prerequisites";
 import { publicOptions, readQuestion, saveGeneratedQuestion, validModelQuestion, type ModelQuestion, type Question } from "./questions";
 import { takeRequest } from "./request-limit";
-import type { AttemptResult, Concept, DiagnosticQuestion, Evidence, Feedback, Language, LearningGraph, LearningSession, Mastery, Message, Plan, Progress } from "./types";
+import type { AttemptResult, Concept, DiagnosticQuestion, Evidence, Feedback, Language, LearningGraph, LearningSession, Mastery, Message, PaginatedProgress, Plan, SessionSummary } from "./types";
 
 /**
  * Punto de entrada del servidor. Coordina base de datos, motor de dominio y LLM.
@@ -224,21 +225,48 @@ export async function getSession(learnerId: string, sessionId: string): Promise<
   };
 }
 
-export async function listSessions(learnerId: string): Promise<{ id: string; title: string }[]> {
+export async function listSessions(learnerId: string, limit = 20, offset = 0): Promise<SessionSummary[]> {
   const db = await getDb();
-  return db.query("SELECT id, goal AS title FROM sessions WHERE learner_id = $1 ORDER BY created_at DESC LIMIT 20", [learnerId]);
+  return db.query(
+    `SELECT id, goal AS title, created_at AS "createdAt" FROM sessions WHERE learner_id = $1
+     ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3`,
+    [learnerId, limit, offset],
+  );
 }
 
-export async function getProgress(learnerId: string | null): Promise<Progress> {
-  if (!learnerId) return { mastery: [], evidence: [], concepts: [] };
+export async function getSessionHistory(learnerId: string, page: number, pageSize: number) {
   const db = await getDb();
-  const sessions = await db.query<Pick<SessionRow, "curriculum">>("SELECT curriculum FROM sessions WHERE learner_id = $1", [learnerId]);
+  const [count] = await db.query<{ total: string | number }>(
+    "SELECT COUNT(*) AS total FROM sessions WHERE learner_id = $1",
+    [learnerId],
+  );
+  const info = pageInfo(Number(count.total), pageSize, page);
+  return { sessions: await listSessions(learnerId, info.end - info.offset, info.offset), info };
+}
+
+export async function getProgress(learnerId: string | null, page = 1, pageSize = 20): Promise<PaginatedProgress> {
+  if (!learnerId) return { mastery: [], evidence: [], concepts: [], evidencePage: pageInfo(0, pageSize, page) };
+  const db = await getDb();
+  const sessions = await db.query<Pick<SessionRow, "curriculum">>(
+    "SELECT curriculum FROM sessions WHERE learner_id = $1 ORDER BY created_at DESC, id DESC",
+    [learnerId],
+  );
   const nodes = new Map<string, Concept>();
   for (const { curriculum } of sessions) {
     for (const concept of curriculum ? (JSON.parse(curriculum) as Curriculum).concepts : concepts) nodes.set(concept.slug, concept);
   }
   const catalog = [...nodes.values()];
-  return { mastery: await readMastery(db, learnerId, catalog), evidence: await readEvidence(db, learnerId, 20), concepts: catalog };
+  const [count] = await db.query<{ total: string | number }>(
+    "SELECT COUNT(*) AS total FROM attempts WHERE learner_id = $1",
+    [learnerId],
+  );
+  const evidencePage = pageInfo(Number(count.total), pageSize, page);
+  return {
+    mastery: await readMastery(db, learnerId, catalog),
+    evidence: await readEvidence(db, learnerId, evidencePage.end - evidencePage.offset, null, evidencePage.offset),
+    evidencePage,
+    concepts: catalog,
+  };
 }
 
 /** Secuencia: autorizar → evaluar → actualizar dominio → recalcular ruta, todo en una transacción. */
@@ -558,13 +586,13 @@ async function readMastery(tx: Queryable, learnerId: string, nodes: Pick<Concept
   });
 }
 
-async function readEvidence(tx: Queryable, learnerId: string, limit: number, sessionId: string | null = null): Promise<Evidence[]> {
+async function readEvidence(tx: Queryable, learnerId: string, limit: number, sessionId: string | null = null, offset = 0): Promise<Evidence[]> {
   const rows = await tx.query<{ id: string; concept: string; session_id: string; question_id: string; result: AttemptResult; created_at: string }>(
     `SELECT t.id, t.concept, a.session_id, t.question_id, t.result, t.created_at
      FROM attempts t JOIN activities a ON a.id = t.activity_id
      WHERE t.learner_id = $1 AND (CAST($3 AS TEXT) IS NULL OR a.session_id = $3)
-     ORDER BY t.created_at DESC LIMIT $2`,
-    [learnerId, limit, sessionId],
+     ORDER BY t.created_at DESC, t.id DESC LIMIT $2 OFFSET $4`,
+    [learnerId, limit, sessionId, offset],
   );
   const evidence: Evidence[] = [];
   for (const { id, concept, session_id, question_id, result, created_at } of rows) {

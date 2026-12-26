@@ -18,11 +18,11 @@ import { openDb, type Db } from "@/lib/db";
 import { migrate } from "@/lib/db/migrations";
 import { openPostgres } from "@/lib/db/postgres";
 import { streamEvents } from "@/lib/learning/http";
-import { getOnboardingDraft, startTurn } from "@/lib/learning/orchestrator";
+import { getOnboardingDraft, getSessionHistory, listSessions, startTurn } from "@/lib/learning/orchestrator";
 import { getIdentity } from "@/lib/learning/auth";
 import { questions } from "@/lib/learning/questions";
 import type { CreateSessionResult, EventResult } from "@/lib/learning/contracts";
-import type { LearningSession, Progress } from "@/lib/learning/types";
+import type { LearningSession, PaginatedProgress, Progress } from "@/lib/learning/types";
 
 const jar = vi.hoisted(() => new Map<string, string>());
 vi.mock("next/headers", () => ({
@@ -92,7 +92,8 @@ const turn = async (sessionId: string, turnId = uuid(), text?: string) =>
   readTurn(await postTurn(post({ sessionId, turnId, text })), () => undefined);
 const load = async (id: string): Promise<LearningSession> =>
   (await readSession(new Request("http://localhost"), { params: Promise.resolve({ id }) })).json();
-const progress = async (): Promise<Progress> => (await getProgress()).json();
+const progressRequest = (query = "") => getProgress(new Request(`http://localhost/api/learning/progress${query}`));
+const progress = async (query?: string): Promise<PaginatedProgress> => (await progressRequest(query)).json();
 const pendiente = ({ mastery }: { mastery?: Progress["mastery"] }) => mastery!.find(({ concept }) => concept.endsWith(":pendiente"))!;
 
 let providerSpy: MockInstance<typeof ai.getProvider>;
@@ -220,6 +221,58 @@ describe.each(["sqlite", "postgres"] as const)("API de aprendizaje en %s", (kind
     expect(pendiente(await progress()).score).toBeCloseTo(0.65);
   });
 
+  it("pagina sesiones y respuestas antiguas con un orden estable y sin mezclar cuentas", async () => {
+    const { learnerId } = (await getIdentity())!;
+    const ownCookies = new Map(jar);
+    jar.clear();
+    await signup();
+    const otherId = (await getIdentity())!.learnerId;
+    jar.clear();
+    for (const [key, value] of ownCookies) jar.set(key, value);
+
+    const db = await shared.cogniflowDb!;
+    const date = "2026-12-25T10:00:00.000Z";
+    const ids = Array.from({ length: 22 }, uuid).sort().reverse();
+    const otherSession = uuid();
+    await db.transaction(async (tx) => {
+      for (const id of [...ids, otherSession]) {
+        const owner = id === otherSession ? otherId : learnerId;
+        await tx.query(
+          "INSERT INTO sessions (id, learner_id, goal, goal_concept, language, created_at) VALUES ($1, $2, 'Pendiente', 'pendiente', 'es', $3)",
+          [id, owner, date],
+        );
+        await tx.query(
+          "INSERT INTO activities (id, session_id, concept, type, question_id, created_at) VALUES ($1, $1, 'pendiente', 'quiz', 'pendiente-1', $2)",
+          [id, date],
+        );
+        await tx.query(
+          `INSERT INTO attempts (id, activity_id, learner_id, concept, question_id, option_id, result, created_at)
+           VALUES ($1, $1, $2, 'pendiente', 'pendiente-1', 'a', 'correct', $3)`,
+          [id, owner, date],
+        );
+      }
+      await tx.query(
+        "INSERT INTO mastery (learner_id, concept, score, evidence_count, last_reviewed_at) VALUES ($1, 'pendiente', 0.99, 1, $2)",
+        [learnerId, date],
+      );
+    });
+
+    const first = await progress("?respuestas=2&respuestas=1");
+    const last = await progress("?respuestas=99");
+    expect(first.evidencePage).toMatchObject({ page: 1, pageCount: 2, total: 22, offset: 0, end: 20 });
+    expect(last.evidencePage).toMatchObject({ page: 2, pageCount: 2, total: 22, offset: 20, end: 22 });
+    expect([...first.evidence, ...last.evidence].map(({ id }) => id)).toEqual(ids);
+    expect(last.evidence[0].activity).toBe(questions.find(({ id }) => id === "pendiente-1")?.question);
+    expect(last.mastery).toEqual(first.mastery);
+    expect(last.mastery.find(({ concept }) => concept === "pendiente")).toMatchObject({ evidenceCount: 1, status: "practicing" });
+
+    expect((await listSessions(learnerId)).map(({ id }) => id)).toEqual(ids.slice(0, 20));
+    const history = await getSessionHistory(learnerId, 3, 10);
+    expect(history.info).toMatchObject({ page: 3, total: 22, offset: 20, end: 22 });
+    expect(history.sessions.map(({ id }) => id)).toEqual(ids.slice(20));
+    expect(history.sessions[0].createdAt).toBe(date);
+  });
+
   it("no expone ni modifica sesiones ajenas", async () => {
     const { sessionId, diagnostic } = await start();
     const read = () => readSession(new Request("http://localhost"), { params: Promise.resolve({ id: sessionId }) });
@@ -240,7 +293,7 @@ describe.each(["sqlite", "postgres"] as const)("API de aprendizaje en %s", (kind
     expect((await postAccount(crossSite)).status).toBe(403);
     jar.clear();
     expect((await createSession(post({ goal: "Derivadas", language: "es" }))).status).toBe(401);
-    expect((await getProgress()).status).toBe(401);
+    expect((await progressRequest()).status).toBe(401);
   });
 
   it("migra el progreso antiguo a la cuenta y lo conserva al volver a entrar", async () => {
@@ -337,7 +390,7 @@ describe.each(["sqlite", "postgres"] as const)("API de aprendizaje en %s", (kind
     const reset = () => postAccount(post({ action: "reset", token, password: replacement }));
     expect((await reset()).status).toBe(200);
     expect((await reset()).status).toBe(400);
-    expect((await getProgress()).status).toBe(401);
+    expect((await progressRequest()).status).toBe(401);
     expect((await postAccount(post({ action: "login", email, password }))).status).toBe(401);
     expect((await postAccount(post({ action: "login", email, password: replacement }))).status).toBe(200);
   });
