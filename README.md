@@ -23,6 +23,7 @@ Copia `.env.example` a `.env.local`. Todas las variables son opcionales.
 | `SQLITE_PATH` | Archivo de SQLite | `data/cogniflow.db` |
 | `OPENAI_API_KEY` | Clave del proyecto de OpenAI, solo en el servidor | Se usa Claude si está configurado. En otro caso, lecciones preparadas |
 | `OPENAI_MODEL` | Modelo de OpenAI compatible con Responses, streaming y salidas estructuradas | `gpt-5.4-mini` |
+| `OPENAI_REASONING_EFFORT` | Esfuerzo de razonamiento del tutor. `gpt-5.4-mini` admite `none`, `low`, `medium`, `high` y `xhigh` | Se usa el valor predeterminado del modelo |
 | `LLM_API_KEY` | Clave de Claude para instalaciones existentes | Lecciones preparadas si tampoco hay clave de OpenAI |
 | `LLM_MODEL` | Modelo de Claude | `claude-opus-5-6` |
 | `RESEND_API_KEY` | Clave de Resend | Recuperación por correo deshabilitada |
@@ -31,6 +32,8 @@ Copia `.env.example` a `.env.local`. Todas las variables son opcionales.
 | `NEXT_PUBLIC_LEARNING_BACKEND` | `demo` muestra los perfiles A y B y simula el acceso | Se usan la API y las cuentas reales |
 
 Para activar el tutor, configura `OPENAI_API_KEY` en `.env.local` y reinicia el servidor. La integración usa [OpenAI Responses](https://developers.openai.com/api/docs/guides/streaming-responses) con JSON estructurado y `store: false`. El modelo recibe el contexto pedagógico de la sesión y el historial reciente. La corrección y el cálculo de dominio se ejecutan en CogniFlow.
+
+Para fijar el esfuerzo para todo el tutor, añade `OPENAI_REASONING_EFFORT=medium` a `.env.local` y reinicia el servidor. Los niveles disponibles dependen del modelo. Si OpenAI rechaza el nivel por incompatibilidad, el tutor vuelve a pedir la respuesta con el esfuerzo predeterminado del modelo.
 
 Para activar el restablecimiento de contraseña, configura las tres variables del correo. Los enlaces caducan a los 30 minutos, se pueden usar una vez y el cambio de contraseña cierra las sesiones abiertas de la cuenta.
 
