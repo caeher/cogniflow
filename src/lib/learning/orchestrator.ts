@@ -295,7 +295,10 @@ async function recordAttempt(
   if (!option) throw new RequestError(400, "La opción no existe");
   const result: AttemptResult = optionId !== question.answer ? "incorrect" : hintUsed ? "correct_with_hint" : "correct";
 
-  const seen = (await countAttempts(tx, learnerId)).has(question.id);
+  const [seen] = await tx.query(
+    "SELECT id FROM attempts WHERE learner_id = $1 AND question_id = $2 LIMIT 1",
+    [learnerId, question.id],
+  );
   const scored = await tx.query(
     `INSERT INTO attempts (id, activity_id, learner_id, concept, question_id, option_id, result, created_at)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (activity_id) DO NOTHING RETURNING id`,
@@ -539,14 +542,6 @@ async function findSession(tx: Queryable, learnerId: string, sessionId: string):
     [sessionId, learnerId],
   );
   return session;
-}
-
-async function countAttempts(tx: Queryable, learnerId: string): Promise<Map<string, number>> {
-  const rows = await tx.query<{ question_id: string; total: number }>(
-    "SELECT question_id, CAST(COUNT(*) AS INTEGER) AS total FROM attempts WHERE learner_id = $1 GROUP BY question_id",
-    [learnerId],
-  );
-  return new Map(rows.map(({ question_id, total }) => [question_id, total]));
 }
 
 type MasteryRow = { concept: string; score: number; evidence_count: number; last_reviewed_at: string };

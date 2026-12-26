@@ -115,6 +115,9 @@ const migrations: string[][] = [
       content TEXT NOT NULL
     )`,
   ],
+  [
+    `CREATE INDEX attempts_by_question ON attempts (learner_id, question_id)`,
+  ],
 ];
 
 export async function migrate(db: Db) {
