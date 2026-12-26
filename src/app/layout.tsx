@@ -4,17 +4,19 @@ import "@fontsource-variable/geist-mono";
 import "./globals.css";
 import { Providers } from "@/components/layout/providers";
 import { getAccountState } from "@/lib/client/server";
+import { getLocale } from "@/lib/i18n/server";
 
-export const metadata: Metadata = {
-  title: { default: "CogniFlow", template: "%s · CogniFlow" },
-  description: "Aprendizaje adaptativo que ajusta la ruta a lo que ya sabes.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const en = (await getLocale()) === "en";
+  return { title: { default: "CogniFlow", template: "%s · CogniFlow" }, description: en ? "Adaptive learning that builds on what you know." : "Aprendizaje adaptativo que ajusta la ruta a lo que ya sabes." };
+}
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const [account, locale] = await Promise.all([getAccountState(), getLocale()]);
   return (
-    <html lang="es" suppressHydrationWarning>
+    <html lang={locale} suppressHydrationWarning>
       <body>
-        <Providers account={await getAccountState()}>{children}</Providers>
+        <Providers account={account} locale={locale}>{children}</Providers>
       </body>
     </html>
   );
