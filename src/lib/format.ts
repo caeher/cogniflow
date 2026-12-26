@@ -19,6 +19,7 @@ export const formatScore = (score: number | null) => (score === null ? "—" : `
 const dateFormat = new Intl.DateTimeFormat("es-SV", {
   day: "numeric",
   month: "short",
+  year: "numeric",
   hour: "numeric",
   minute: "2-digit",
   timeZone: "America/El_Salvador",

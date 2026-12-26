@@ -1,6 +1,6 @@
 "use client";
 
-import { ChartColumn, GraduationCap, LogOut, MessagesSquare, Settings } from "lucide-react";
+import { ChartColumn, GraduationCap, History, LogOut, MessagesSquare, Settings } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
@@ -94,15 +94,26 @@ function AppSidebar({ sessions }: Pick<Props, "sessions">) {
         </SidebarGroup>
         {sessions.length > 0 && (
           <SidebarGroup>
-            <SidebarGroupLabel>{isDemo ? "Sesiones de ejemplo" : "Tus sesiones"}</SidebarGroupLabel>
+            <SidebarGroupLabel>{isDemo ? "Sesiones de ejemplo" : "Sesiones recientes"}</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
+                {!isDemo && (
+                  <SidebarMenuItem>
+                    <SidebarMenuButton asChild isActive={pathname === "/sessions"}>
+                      <Link href="/sessions" onClick={close} aria-current={pathname === "/sessions" ? "page" : undefined}>
+                        <History />
+                        <span>Ver todas las sesiones</span>
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                )}
                 {sessions.map(({ id, title }) => {
-                  const active = pathname.startsWith(`/learn/${id}`);
+                  const href = `/learn/${id}`;
+                  const active = pathname === href || pathname.startsWith(`${href}/`);
                   return (
                     <SidebarMenuItem key={id}>
                       <SidebarMenuButton asChild isActive={active}>
-                        <Link href={`/learn/${id}`} onClick={close} title={title}>
+                        <Link href={href} onClick={close} title={title} aria-current={active ? "page" : undefined}>
                           <MessagesSquare />
                           <span>{title}</span>
                         </Link>
