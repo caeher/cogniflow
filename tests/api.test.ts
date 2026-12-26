@@ -351,6 +351,22 @@ describe.each(["sqlite", "postgres"] as const)("API de aprendizaje en %s", (kind
     expect(await getOnboardingDraft(learnerId)).toBeNull();
   });
 
+  it("guarda el idioma al crear la cuenta y lo usa en el correo de recuperación", async () => {
+    vi.stubEnv("APP_URL", "https://cogniflow.example");
+    vi.stubEnv("RESET_EMAIL_FROM", "CogniFlow <cuentas@example.com>");
+    vi.stubEnv("RESEND_API_KEY", "test");
+    const send = vi.fn<typeof fetch>(async () => new Response(null, { status: 200 }));
+    vi.stubGlobal("fetch", send);
+    const email = `${uuid()}@example.com`;
+    const response = await postAccount(post({ action: "signup", email, name: "Ana", password, language: "en" }));
+    expect((await response.json()).state.preferences.language).toBe("en");
+    await postAccount(post({ action: "logout" }));
+    expect((await postAccount(post({ action: "login", email, password }))).status).toBe(200);
+    expect((await (await getAccount()).json()).state.preferences.language).toBe("en");
+    expect((await postAccount(post({ action: "recover", email }))).status).toBe(200);
+    expect(JSON.parse(String(send.mock.calls[0][1]?.body)).subject).toBe("Change your CogniFlow password");
+  });
+
   it("permite crear una cuenta e iniciar sesión con la recuperación por correo deshabilitada", async () => {
     vi.stubEnv("APP_URL", "https://cogniflow.example");
     vi.stubEnv("RESET_EMAIL_FROM", "CogniFlow <cuentas@example.com>");

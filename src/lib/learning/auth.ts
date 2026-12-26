@@ -94,7 +94,7 @@ async function setSessionCookie(token: string) {
 }
 
 /** Un registro puede reclamar el progreso antiguo si el navegador aún tiene la cookie original. */
-export async function register({ email, name, password }: Extract<AccountAction, { action: "signup" }>) {
+export async function register({ email, name, password, language }: Extract<AccountAction, { action: "signup" }>) {
   const db = await getDb();
   if (!(await takeRequest(db, "signup", hash(email), 60 * 60_000, 5))) {
     throw new RequestError(429, "Demasiados intentos. Inténtalo más tarde.");
@@ -120,9 +120,9 @@ export async function register({ email, name, password }: Extract<AccountAction,
       [learnerId, now()],
     );
     const [row] = await tx.query<AccountRow>(
-      `INSERT INTO accounts (learner_id, name, email, password_hash) VALUES ($1, $2, $3, $4)
+      `INSERT INTO accounts (learner_id, name, email, password_hash, language) VALUES ($1, $2, $3, $4, $5)
        ON CONFLICT (email) DO NOTHING RETURNING *`,
-      [learnerId, name, email, digest],
+      [learnerId, name, email, digest, language ?? "es"],
     );
     if (!row) throw new RequestError(409, "Ya existe una cuenta con este correo.");
     return { row, token: await createAccountSession(tx, learnerId, previousToken.data) };
@@ -209,7 +209,7 @@ export async function requestRecovery(email: string) {
   const { apiKey, from, appUrl } = requireRecoveryEmailConfig();
   const db = await getDb();
   if (!(await takeRequest(db, "recover", hash(email), RESET_MS, 3))) return;
-  const [row] = await db.query<{ learner_id: string }>("SELECT learner_id FROM accounts WHERE email = $1", [email]);
+  const [row] = await db.query<{ learner_id: string; language: "es" | "en" }>("SELECT learner_id, language FROM accounts WHERE email = $1", [email]);
   if (!row) return;
 
   const token = randomToken();
@@ -230,8 +230,8 @@ export async function requestRecovery(email: string) {
       body: JSON.stringify({
         from,
         to: [email],
-        subject: "Cambia tu contraseña de CogniFlow",
-        text: `Abre este enlace en los próximos 30 minutos para crear una contraseña nueva:\n\n${url.href}\n\nSi no hiciste esta solicitud, puedes ignorar el mensaje.`,
+        subject: row.language === "en" ? "Change your CogniFlow password" : "Cambia tu contraseña de CogniFlow",
+        text: row.language === "en" ? `Open this link within 30 minutes to create a new password:\n\n${url.href}\n\nIf you did not request this, you can ignore this message.` : `Abre este enlace en los próximos 30 minutos para crear una contraseña nueva:\n\n${url.href}\n\nSi no hiciste esta solicitud, puedes ignorar el mensaje.`,
       }),
       signal: AbortSignal.timeout(10_000),
     });

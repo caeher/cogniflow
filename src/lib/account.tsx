@@ -62,9 +62,11 @@ export async function signIn(email: string, password: string): Promise<boolean> 
   }
 }
 
-export async function signUp(name: string, email: string, password: string) {
-  await learningClient.sendAccountAction({ action: "signup", name, email, password });
-  if (!isDemo) window.location.replace("/onboarding");
+export async function signUp(name: string, email: string, password: string, language: "es" | "en" = "es") {
+  await learningClient.sendAccountAction({ action: "signup", name, email, password, language });
+  if (!isDemo) {
+    window.location.replace("/onboarding");
+  }
 }
 
 export async function requestPasswordReset(email: string) {
