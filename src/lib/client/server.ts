@@ -1,7 +1,8 @@
 import "server-only";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { demoEvidence, demoSessions } from "@/lib/demo/fixtures";
-import { getIdentity } from "@/lib/learning/auth";
+import { getIdentity, isPasswordRecoveryConfigured } from "@/lib/learning/auth";
 import { concepts, prerequisites } from "@/lib/learning/graph";
 import * as orchestrator from "@/lib/learning/orchestrator";
 import type { LearningSession, Progress } from "@/lib/learning/types";
@@ -11,6 +12,12 @@ import { isDemo } from "./index";
 
 export async function getAccountState() {
   return isDemo ? null : (await getIdentity())?.state ?? null;
+}
+
+export async function canRecoverPassword() {
+  if (isDemo) return true;
+  await connection();
+  return isPasswordRecoveryConfigured();
 }
 
 export async function requirePageAccount(onboarding = false) {

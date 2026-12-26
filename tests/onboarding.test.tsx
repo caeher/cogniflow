@@ -46,12 +46,20 @@ describe("acceso", () => {
   });
 
   it("muestra el error de acceso", async () => {
-    render(<LoginForm />);
+    render(<LoginForm recoveryEnabled={false} />);
     await userEvent.type(screen.getByLabelText(/^Correo/), demoRejectedEmail);
     await userEvent.type(screen.getByLabelText(/^Contraseña/), "x");
     await click("Iniciar sesión");
     expect(await screen.findByText(/no coinciden/)).toBeTruthy();
     expect(stored()).toBeNull();
+  });
+
+  it("muestra el enlace de recuperación solo cuando está habilitado", () => {
+    const { rerender } = render(<LoginForm recoveryEnabled={false} />);
+    const recoveryLink = { name: "¿Olvidaste tu contraseña?" };
+    expect(screen.queryByRole("link", recoveryLink)).toBeNull();
+    rerender(<LoginForm recoveryEnabled />);
+    expect(screen.getByRole("link", recoveryLink).getAttribute("href")).toBe("/recover");
   });
 
   it("lleva a cada persona a su pantalla", async () => {

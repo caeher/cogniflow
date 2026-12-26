@@ -9,7 +9,7 @@ import { AuthLink } from "./auth-link";
 
 const schema = z.object({ email: emailRule, password: z.string().min(1, "Escribe tu contraseña.").max(128) });
 
-export function LoginForm() {
+export function LoginForm({ recoveryEnabled }: { recoveryEnabled: boolean }) {
   return (
     <AuthForm
       title="Inicia sesión"
@@ -33,9 +33,11 @@ export function LoginForm() {
           <EmailField label="Correo" name="email" placeholder="nombre@ejemplo.com" required error={errors.email} />
           <div className="grid gap-2">
             <PasswordField label="Contraseña" name="password" autoComplete="current-password" required error={errors.password} />
-            <p className="text-sm">
-              <AuthLink href="/recover">¿Olvidaste tu contraseña?</AuthLink>
-            </p>
+            {recoveryEnabled && (
+              <p className="text-sm">
+                <AuthLink href="/recover">¿Olvidaste tu contraseña?</AuthLink>
+              </p>
+            )}
           </div>
         </>
       )}

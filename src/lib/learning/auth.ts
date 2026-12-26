@@ -188,12 +188,25 @@ export async function markOnboardingComplete(learnerId: string, sessionId: strin
   return publicState(row);
 }
 
-export async function requestRecovery(email: string) {
+function recoveryEmailConfig() {
   const apiKey = process.env.RESEND_API_KEY?.trim();
   const from = process.env.RESET_EMAIL_FROM?.trim();
   const appUrl = process.env.APP_URL?.trim();
-  if (!apiKey || !from || !appUrl) throw new RequestError(503, "La recuperación por correo no está disponible.");
+  return apiKey && from && appUrl ? { apiKey, from, appUrl } : null;
+}
 
+export function isPasswordRecoveryConfigured() {
+  return recoveryEmailConfig() !== null;
+}
+
+function requireRecoveryEmailConfig() {
+  const config = recoveryEmailConfig();
+  if (!config) throw new RequestError(503, "La recuperación por correo no está disponible.");
+  return config;
+}
+
+export async function requestRecovery(email: string) {
+  const { apiKey, from, appUrl } = requireRecoveryEmailConfig();
   const db = await getDb();
   if (!(await takeRequest(db, "recover", hash(email), RESET_MS, 3))) return;
   const [row] = await db.query<{ learner_id: string }>("SELECT learner_id FROM accounts WHERE email = $1", [email]);
@@ -231,6 +244,7 @@ export async function requestRecovery(email: string) {
 }
 
 export async function resetPassword(token: string, password: string) {
+  requireRecoveryEmailConfig();
   const db = await getDb();
   const tokenHash = hash(token);
   const invalid = () => new RequestError(400, "El enlace ya se usó o caducó. Solicita uno nuevo.");

@@ -71,7 +71,10 @@ beforeEach(() => {
   vi.stubEnv("OPENAI_API_KEY", "");
   vi.stubEnv("OPENAI_REASONING_EFFORT", "");
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 
 /** Usa PostgreSQL embebido, o el servidor de TEST_DATABASE_URL (debe ser una base vacía y desechable). */
 async function postgresUrl(): Promise<{ url: string; stop: () => Promise<void> }> {
@@ -229,6 +232,24 @@ describe.each(["sqlite", "postgres"] as const)("API de aprendizaje en %s", (kind
       state: { account: { onboarded: true } },
     });
     expect(await getOnboardingDraft(learnerId)).toBeNull();
+  });
+
+  it("permite crear una cuenta e iniciar sesión con la recuperación por correo deshabilitada", async () => {
+    vi.stubEnv("APP_URL", "https://cogniflow.example");
+    vi.stubEnv("RESET_EMAIL_FROM", "CogniFlow <cuentas@example.com>");
+    vi.stubEnv("RESEND_API_KEY", " ");
+    const send = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", send);
+    const email = await signup();
+    expect(await (await getAccount()).json()).toMatchObject({ state: { account: { email } } });
+    await postAccount(post({ action: "logout" }));
+    expect((await postAccount(post({ action: "login", email, password }))).status).toBe(200);
+
+    const recover = await postAccount(post({ action: "recover", email }));
+    const reset = await postAccount(post({ action: "reset", token: "a".repeat(43), password }));
+    expect(recover.status).toBe(503);
+    expect(reset.status).toBe(503);
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("envía un enlace de un solo uso y revoca sesiones al cambiar la contraseña", async () => {

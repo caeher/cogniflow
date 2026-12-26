@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { RecoverForm } from "@/components/auth/recover-form";
+import { canRecoverPassword } from "@/lib/client/server";
 
 export const metadata: Metadata = { title: "Recuperar contraseña" };
 
-export default function RecoverPage() {
+export default async function RecoverPage() {
+  if (!(await canRecoverPassword())) redirect("/login");
   return <RecoverForm />;
 }
