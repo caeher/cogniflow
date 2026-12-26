@@ -1,3 +1,4 @@
+import { getLocale } from "@/lib/i18n/server";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { SessionView } from "@/components/learning/session-view";
@@ -13,5 +14,5 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function SessionPage({ params }: Props) {
   const session = await getSession((await params).id);
   if (!session) notFound();
-  return <SessionView key={session.id} session={session} concepts={(session.graph ?? getGraph()).concepts} />;
+  return <SessionView key={session.id} session={session} concepts={(session.graph ?? getGraph(await getLocale())).concepts} />;
 }

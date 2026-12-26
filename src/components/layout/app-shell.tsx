@@ -19,36 +19,39 @@ import {
   SidebarMenuItem,
   SidebarProvider,
   SidebarTrigger,
+  Sheet, SheetContent, SheetTitle, SheetDescription,
   useSidebar,
 } from "ues-ui";
 import { useAccount, useSignOut } from "@/lib/account";
 import { isDemo } from "@/lib/client";
+import { useLocale } from "@/lib/i18n/client";
 import { Mark } from "./mark";
 
 const sections = [
-  { href: "/learn", label: "Aprender", icon: GraduationCap },
-  { href: "/progress", label: "Progreso", icon: ChartColumn },
-  { href: "/settings", label: "Ajustes", icon: Settings },
+  { href: "/learn", label: "Aprender", english: "Learn", icon: GraduationCap },
+  { href: "/progress", label: "Progreso", english: "Progress", icon: ChartColumn },
+  { href: "/settings", label: "Ajustes", english: "Settings", icon: Settings },
 ];
 
 type Props = { sessions: { id: string; title: string }[]; children: ReactNode };
 
 export function AppShell({ sessions, children }: Props) {
+  const en = useLocale().locale === "en";
   return (
     <SidebarProvider>
       <a
         href="#contenido"
         className="sr-only z-50 rounded-md bg-card px-3 py-2 text-sm focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
       >
-        Saltar al contenido
+        {en ? "Skip to content" : "Saltar al contenido"}
       </a>
       <AppSidebar sessions={sessions} />
       <SidebarInset className="h-svh min-w-0 overflow-hidden">
         <div className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
-          <SidebarTrigger aria-label="Mostrar u ocultar el menú" />
+          <SidebarTrigger aria-label={en ? "Toggle menu" : "Mostrar u ocultar el menú"} />
           {isDemo && (
             <Badge variant="outline" className="ml-auto">
-              Datos de ejemplo
+              {en ? "Sample data" : "Datos de ejemplo"}
             </Badge>
           )}
         </div>
@@ -62,13 +65,14 @@ export function AppShell({ sessions, children }: Props) {
 
 function AppSidebar({ sessions }: Pick<Props, "sessions">) {
   const pathname = usePathname();
-  const { setOpenMobile } = useSidebar();
+  const en = useLocale().locale === "en";
+  const { setOpenMobile, openMobile, isMobile } = useSidebar();
   const { account } = useAccount();
   const { status, endSession } = useSignOut();
   const close = () => setOpenMobile(false);
 
-  return (
-    <Sidebar>
+  const contents = (
+    <>
       <SidebarHeader className="px-4 py-3">
         <Link href="/learn" onClick={close} className="flex items-center gap-2.5 font-semibold text-sidebar-accent-foreground">
           <Mark className="size-6 shrink-0" />
@@ -79,12 +83,12 @@ function AppSidebar({ sessions }: Pick<Props, "sessions">) {
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>
-              {sections.map(({ href, label, icon: Icon }) => (
+              {sections.map(({ href, label, english, icon: Icon }) => (
                 <SidebarMenuItem key={href}>
                   <SidebarMenuButton asChild isActive={pathname === href}>
                     <Link href={href} onClick={close} aria-current={pathname === href ? "page" : undefined}>
                       <Icon />
-                      <span>{label}</span>
+                      <span>{en ? english : label}</span>
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
@@ -94,7 +98,7 @@ function AppSidebar({ sessions }: Pick<Props, "sessions">) {
         </SidebarGroup>
         {sessions.length > 0 && (
           <SidebarGroup>
-            <SidebarGroupLabel>{isDemo ? "Sesiones de ejemplo" : "Sesiones recientes"}</SidebarGroupLabel>
+            <SidebarGroupLabel>{isDemo ? (en ? "Sample sessions" : "Sesiones de ejemplo") : (en ? "Recent sessions" : "Sesiones recientes")}</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
                 {!isDemo && (
@@ -102,7 +106,7 @@ function AppSidebar({ sessions }: Pick<Props, "sessions">) {
                     <SidebarMenuButton asChild isActive={pathname === "/sessions"}>
                       <Link href="/sessions" onClick={close} aria-current={pathname === "/sessions" ? "page" : undefined}>
                         <History />
-                        <span>Ver todas las sesiones</span>
+                        <span>{en ? "View all sessions" : "Ver todas las sesiones"}</span>
                       </Link>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
@@ -137,12 +141,20 @@ function AppSidebar({ sessions }: Pick<Props, "sessions">) {
           <SidebarMenuItem>
             <SidebarMenuButton disabled={status === "pending"} onClick={() => void endSession()}>
               <LogOut />
-              <span>{status === "pending" ? "Cerrando sesión…" : "Cerrar sesión"}</span>
+              <span>{status === "pending" ? (en ? "Signing out…" : "Cerrando sesión…") : (en ? "Sign out" : "Cerrar sesión")}</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
-        {status === "error" && <p role="alert" className="px-2 text-sm">No se pudo cerrar la sesión. Inténtalo de nuevo.</p>}
+        {status === "error" && <p role="alert" className="px-2 text-sm">{en ? "Could not sign out. Please try again." : "No se pudo cerrar la sesión. Inténtalo de nuevo."}</p>}
       </SidebarFooter>
-    </Sidebar>
+    </>
   );
+  if (isMobile) return <Sheet open={openMobile} onOpenChange={setOpenMobile}>
+    <SheetContent side="left" showCloseButton={false} className="w-72 gap-0 bg-sidebar p-0 text-sidebar-foreground">
+      <SheetTitle className="sr-only">{en ? "Navigation menu" : "Menú lateral"}</SheetTitle>
+      <SheetDescription className="sr-only">{en ? "Main navigation and recent sessions." : "Navegación principal y sesiones recientes."}</SheetDescription>
+      {contents}
+    </SheetContent>
+  </Sheet>;
+  return <Sidebar>{contents}</Sidebar>;
 }

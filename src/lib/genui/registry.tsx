@@ -12,19 +12,21 @@ export const blockRegistry: Record<Block["type"], { label: string; icon: LucideI
 };
 
 /** Texto que identifica un bloque en listados. */
-export function blockTitle(block: Block): string {
+export const englishBlockLabels: Record<Block["type"], string> = { explanation: "Explanation", quiz: "Question", flashcard: "Flashcard", gradient: "Simulator", chart: "Chart", diagram: "Diagram" };
+
+export function blockTitle(block: Block, en = false): string {
   switch (block.type) {
     case "quiz":
       return block.question;
     case "flashcard":
       return block.front;
     case "gradient":
-      return "Descenso del gradiente en f(x) = x²";
+      return en ? "Gradient descent on f(x) = x²" : "Descenso del gradiente en f(x) = x²";
     case "chart":
-      return block.title ?? "Comparación de datos";
+      return block.title ?? (en ? "Data comparison" : "Comparación de datos");
     case "diagram":
       return block.title;
     case "explanation":
-      return "Explicación del concepto";
+      return en ? "Concept explanation" : "Explicación del concepto";
   }
 }

@@ -9,6 +9,7 @@ import {
   ResizablePanelGroup,
   Sheet,
   SheetContent,
+  SheetClose,
   SheetDescription,
   SheetHeader,
   SheetTitle,
@@ -16,6 +17,7 @@ import {
 import { isDemo, learningClient } from "@/lib/client";
 import type { EventResult, LearningAction } from "@/lib/learning/contracts";
 import type { Concept, LearningSession, Message } from "@/lib/learning/types";
+import { useLocale } from "@/lib/i18n/client";
 import { TutorChat } from "./chat";
 import { Diagnostic } from "./diagnostic";
 import { SessionHeader } from "./session-header";
@@ -54,6 +56,7 @@ export function SessionView({ session, concepts }: Props) {
 }
 
 function TutorSession({ session, concepts }: Props) {
+  const en = useLocale().locale === "en";
   const isDesktop = useSyncExternalStore(subscribe, () => window.matchMedia(desktop).matches, () => true);
   const [messages, setMessages] = useState<Message[]>(session.messages);
   const [plan, setPlan] = useState(session.plan);
@@ -128,7 +131,7 @@ function TutorSession({ session, concepts }: Props) {
 
   function question(conceptTitle: string) {
     setPanelOpen(false);
-    setDraft(`¿Por qué me recomiendas «${conceptTitle}»? Creo que `);
+    setDraft(session.language === "en" ? `Why do you recommend “${conceptTitle}”? I think ` : `¿Por qué me recomiendas «${conceptTitle}»? Creo que `);
     // Espera a que el panel móvil devuelva el foco antes de moverlo.
     setTimeout(() => input.current?.focus(), 350);
   }
@@ -153,13 +156,14 @@ function TutorSession({ session, concepts }: Props) {
         actions={
           <Button size="sm" variant="outline" className="lg:hidden" onClick={() => setPanelOpen(true)}>
             <PanelRight aria-hidden />
-            Ver ruta
+            {en ? "View path" : "Ver ruta"}
           </Button>
         }
       />
       <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
         <ResizablePanel id="chat" defaultSize="68%" minSize="45%">
           <TutorChat
+            language={session.language}
             messages={messages}
             streaming={streaming}
             busy={busy}
@@ -176,17 +180,18 @@ function TutorSession({ session, concepts }: Props) {
         {isDesktop && <ResizableHandle withHandle className="max-lg:hidden" />}
         {isDesktop && (
           <ResizablePanel id="ruta" defaultSize="32%" minSize="24%" className="max-lg:hidden">
-            <aside aria-label="Ruta y actividades" className="h-full overflow-y-auto">
+            <aside aria-label={en ? "Path and activities" : "Ruta y actividades"} className="h-full overflow-y-auto">
               {panel}
             </aside>
           </ResizablePanel>
         )}
       </ResizablePanelGroup>
       <Sheet open={panelOpen && !isDesktop} onOpenChange={setPanelOpen}>
-        <SheetContent className="overflow-y-auto">
+        <SheetContent className="overflow-y-auto" showCloseButton={false}>
+          <SheetClose asChild><Button variant="ghost" size="sm" className="self-end">{en ? "Close" : "Cerrar"}</Button></SheetClose>
           <SheetHeader>
-            <SheetTitle>Tu sesión</SheetTitle>
-            <SheetDescription>Ruta recomendada y actividades.</SheetDescription>
+            <SheetTitle>{en ? "Your session" : "Tu sesión"}</SheetTitle>
+            <SheetDescription>{en ? "Recommended path and activities." : "Ruta recomendada y actividades."}</SheetDescription>
           </SheetHeader>
           {panel}
         </SheetContent>

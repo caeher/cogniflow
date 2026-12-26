@@ -4,7 +4,8 @@ import "@xyflow/react/dist/style.css";
 import { Background, Controls, Handle, Position, ReactFlow, type Edge, type Node, type NodeProps } from "@xyflow/react";
 import { useMemo, useState } from "react";
 import { Badge, cn, Progress, Tooltip, TooltipContent, TooltipTrigger } from "ues-ui";
-import { formatScore, masteryLabels } from "@/lib/format";
+import { useLocale } from "@/lib/i18n/client";
+import { formatScore, masteryLabels, englishMasteryLabels } from "@/lib/format";
 import type { Concept, Mastery, Prerequisite } from "@/lib/learning/types";
 
 type ConceptNodeData = { concept: Concept; mastery?: Mastery; isNext: boolean };
@@ -17,6 +18,8 @@ const ROW = 150;
 type Props = { concepts: Concept[]; prerequisites: Prerequisite[]; mastery: Mastery[]; nextConcept: string };
 
 export function ConceptMap({ concepts, prerequisites, mastery, nextConcept }: Props) {
+  const en = useLocale().locale === "en";
+  const labels = en ? englishMasteryLabels : masteryLabels;
   const [selected, setSelected] = useState(nextConcept);
   const masteryOf = (slug: string) => mastery.find((item) => item.concept === slug);
   const titleOf = (slug: string) => concepts.find((item) => item.slug === slug)?.title;
@@ -27,7 +30,7 @@ export function ConceptMap({ concepts, prerequisites, mastery, nextConcept }: Pr
     type: "concept",
     position: positions[concept.slug],
     selected: concept.slug === selected,
-    ariaLabel: `${concept.title}: ${masteryLabels[masteryOf(concept.slug)?.status ?? "unknown"].label}`,
+    ariaLabel: `${concept.title}: ${labels[masteryOf(concept.slug)?.status ?? "unknown"].label}`,
     data: { concept, mastery: masteryOf(concept.slug), isNext: concept.slug === nextConcept },
   }));
   const edges: Edge[] = prerequisites.map(({ concept, prerequisite }) => ({
@@ -40,12 +43,12 @@ export function ConceptMap({ concepts, prerequisites, mastery, nextConcept }: Pr
 
   const concept = concepts.find((item) => item.slug === selected);
   const detail = masteryOf(selected);
-  const status = masteryLabels[detail?.status ?? "unknown"];
+  const status = labels[detail?.status ?? "unknown"];
   const required = prerequisites.filter((edge) => edge.concept === selected).map((edge) => titleOf(edge.prerequisite));
 
   return (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-      <div className="min-h-0 flex-1" role="region" aria-label="Mapa de prerrequisitos">
+      <div className="min-h-0 flex-1" role="region" aria-label={en ? "Prerequisite map" : "Mapa de prerrequisitos"}>
         <ReactFlow
           nodes={nodes}
           edges={edges}
@@ -68,7 +71,7 @@ export function ConceptMap({ concepts, prerequisites, mastery, nextConcept }: Pr
       {concept && (
         <aside
           aria-live="polite"
-          aria-label="Concepto seleccionado"
+          aria-label={en ? "Selected concept" : "Concepto seleccionado"}
           className="grid max-h-[45%] shrink-0 content-start gap-4 overflow-y-auto border-t bg-card p-5 lg:max-h-none lg:w-80 lg:border-t-0 lg:border-l"
         >
           <div className="grid justify-items-start gap-2">
@@ -77,12 +80,12 @@ export function ConceptMap({ concepts, prerequisites, mastery, nextConcept }: Pr
             <p className="text-sm text-muted-foreground">{concept.description}</p>
           </div>
           <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
-            <dt className="text-muted-foreground">Dominio estimado</dt>
+            <dt className="text-muted-foreground">{en ? "Estimated mastery" : "Dominio estimado"}</dt>
             <dd className="tabular">{formatScore(detail?.score ?? null)}</dd>
-            <dt className="text-muted-foreground">Evidencias</dt>
+            <dt className="text-muted-foreground">{en ? "Evidence" : "Evidencias"}</dt>
             <dd className="tabular">{detail?.evidenceCount ?? 0}</dd>
-            <dt className="text-muted-foreground">Requiere</dt>
-            <dd>{required.length ? required.join(", ") : "Nada previo"}</dd>
+            <dt className="text-muted-foreground">{en ? "Requires" : "Requiere"}</dt>
+            <dd>{required.length ? required.join(", ") : (en ? "No prerequisites" : "Nada previo")}</dd>
           </dl>
         </aside>
       )}
@@ -91,8 +94,9 @@ export function ConceptMap({ concepts, prerequisites, mastery, nextConcept }: Pr
 }
 
 function ConceptCard({ data, selected }: NodeProps<ConceptNode>) {
+  const en = useLocale().locale === "en";
   const { concept, mastery, isNext } = data;
-  const status = masteryLabels[mastery?.status ?? "unknown"];
+  const status = (en ? englishMasteryLabels : masteryLabels)[mastery?.status ?? "unknown"];
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -111,11 +115,11 @@ function ConceptCard({ data, selected }: NodeProps<ConceptNode>) {
             </Badge>
             <span className="tabular text-xs text-muted-foreground">{formatScore(mastery?.score ?? null)}</span>
           </div>
-          <Progress value={(mastery?.score ?? 0) * 100} aria-label={`Dominio de ${concept.title}`} className="h-1" />
+          <Progress value={(mastery?.score ?? 0) * 100} aria-label={`${en ? "Mastery of" : "Dominio de"} ${concept.title}`} className="h-1" />
           <Handle type="source" position={Position.Bottom} isConnectable={false} className="opacity-0" />
         </div>
       </TooltipTrigger>
-      <TooltipContent>{isNext ? `Siguiente recomendado. ${concept.description}` : concept.description}</TooltipContent>
+      <TooltipContent>{isNext ? `${en ? "Recommended next." : "Siguiente recomendado."} ${concept.description}` : concept.description}</TooltipContent>
     </Tooltip>
   );
 }

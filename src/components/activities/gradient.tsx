@@ -5,6 +5,7 @@ import { CartesianGrid, ComposedChart, Line, XAxis, YAxis } from "recharts";
 import { Badge, Button, ChartContainer, SliderField, type ChartConfig } from "ues-ui";
 import { GRADIENT_LIMITS, type BlockOf } from "@/lib/genui/schema";
 import { simulateGradientDescent, type GradientBehavior } from "@/lib/gradient";
+import { useLocale } from "@/lib/i18n/client";
 import { ActivityCard } from "./activity-card";
 import type { OnLearningEvent } from "./types";
 
@@ -25,17 +26,19 @@ const curve = Array.from({ length: 49 }, (_, i) => {
   const x = -VIEW + (i * VIEW) / 24;
   return { x, loss: x ** 2 };
 });
-const number = new Intl.NumberFormat("es-SV", { maximumFractionDigits: 3 });
 
 type Props = { block: BlockOf<"gradient">; onEvent: OnLearningEvent };
 
 export function GradientSimulator({ block, onEvent }: Props) {
+  const en = useLocale().locale === "en";
+  const format = new Intl.NumberFormat(en ? "en" : "es-SV", { maximumFractionDigits: 3 });
   const [initialX, setInitialX] = useState(block.initialX);
   const [learningRate, setLearningRate] = useState(block.learningRate);
   const [iterations, setIterations] = useState(block.iterations);
   const [status, setStatus] = useState<"idle" | "sending" | "error" | "done">("idle");
 
   const { points, behavior } = simulateGradientDescent({ initialX, learningRate, iterations });
+  const behaviorLabel = en ? ({ converge: "Converges", oscila: "Oscillates", diverge: "Diverges", mínimo: "Already at the minimum" } as const)[behavior] : behaviors[behavior].label;
   const visible = points.filter((point) => Math.abs(point.x) <= VIEW);
   const last = points[points.length - 1];
 
@@ -55,10 +58,10 @@ export function GradientSimulator({ block, onEvent }: Props) {
   }
 
   return (
-    <ActivityCard type="gradient" title="Descenso del gradiente en f(x) = x²" note="No cambia tu dominio">
+    <ActivityCard type="gradient" title={en ? "Gradient descent on f(x) = x²" : "Descenso del gradiente en f(x) = x²"} note={en ? "Does not change mastery" : "No cambia tu dominio"}>
       <div className="grid gap-5 sm:grid-cols-3">
         <SliderField
-          label="x inicial"
+          label={en ? "Initial x" : "x inicial"}
           {...GRADIENT_LIMITS.initialX}
           step={0.5}
           value={[initialX]}
@@ -66,7 +69,7 @@ export function GradientSimulator({ block, onEvent }: Props) {
           showValue
         />
         <SliderField
-          label="Tasa de aprendizaje (η)"
+          label={en ? "Learning rate (η)" : "Tasa de aprendizaje (η)"}
           {...GRADIENT_LIMITS.learningRate}
           step={0.01}
           value={[learningRate]}
@@ -75,7 +78,7 @@ export function GradientSimulator({ block, onEvent }: Props) {
           showValue
         />
         <SliderField
-          label="Iteraciones"
+          label={en ? "Iterations" : "Iteraciones"}
           {...GRADIENT_LIMITS.iterations}
           step={1}
           value={[iterations]}
@@ -88,7 +91,7 @@ export function GradientSimulator({ block, onEvent }: Props) {
         config={config}
         className="aspect-auto h-64 w-full"
         role="img"
-        aria-label={`Trayectoria sobre f(x) = x². ${behaviors[behavior].label}. x final: ${number.format(last.x)}.`}
+        aria-label={`${en ? "Path on" : "Trayectoria sobre"} f(x) = x². ${behaviorLabel}. ${en ? "Final x" : "x final"}: ${format.format(last.x)}.`}
       >
         <ComposedChart margin={{ top: 8, right: 8, bottom: 20, left: 8 }}>
           <CartesianGrid vertical={false} />
@@ -121,25 +124,25 @@ export function GradientSimulator({ block, onEvent }: Props) {
       </ChartContainer>
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-        <Badge variant={behaviors[behavior].variant}>{behaviors[behavior].label}</Badge>
+        <Badge variant={behaviors[behavior].variant}>{behaviorLabel}</Badge>
         <span>
-          x final <span className="tabular">{number.format(last.x)}</span>
+          {en ? "Final x" : "x final"} <span className="tabular">{format.format(last.x)}</span>
         </span>
         <span>
-          Pérdida <span className="tabular">{number.format(last.loss)}</span>
+          {en ? "Loss" : "Pérdida"} <span className="tabular">{format.format(last.loss)}</span>
         </span>
         {visible.length < points.length && (
           <span className="text-muted-foreground">
-            {points.length - visible.length} de {points.length} puntos quedan fuera del gráfico
+            {points.length - visible.length} {en ? "of" : "de"} {points.length} {en ? "points are outside the chart" : "puntos quedan fuera del gráfico"}
           </span>
         )}
       </div>
 
-      {status === "error" && <p role="alert" className="text-sm text-destructive">No se pudo registrar. Inténtalo de nuevo.</p>}
+      {status === "error" && <p role="alert" className="text-sm text-destructive">{en ? "Could not record it. Please try again." : "No se pudo registrar. Inténtalo de nuevo."}</p>}
       {block.activityId && (
         <div>
           <Button variant="outline" onClick={complete} disabled={status === "sending" || status === "done"}>
-            {status === "done" ? "Simulación finalizada" : "Finalizar simulación"}
+            {status === "done" ? (en ? "Simulation completed" : "Simulación finalizada") : (en ? "Complete simulation" : "Finalizar simulación")}
           </Button>
         </div>
       )}

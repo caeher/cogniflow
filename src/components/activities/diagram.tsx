@@ -4,6 +4,7 @@ import "@xyflow/react/dist/style.css";
 import { Background, Controls, MarkerType, ReactFlow, type Edge, type Node } from "@xyflow/react";
 import { useId } from "react";
 import type { BlockOf } from "@/lib/genui/schema";
+import { useLocale } from "@/lib/i18n/client";
 import { ActivityCard } from "./activity-card";
 
 const fitOptions = { padding: 0.2, maxZoom: 1 };
@@ -18,6 +19,7 @@ const nodeStyle = {
 } as const;
 
 export function Diagram({ block }: { block: BlockOf<"diagram"> }) {
+  const en = useLocale().locale === "en";
   const flowId = useId();
   const nodes: Node[] = block.rows.flatMap((row, level) => row.map(({ id, label }, column) => ({
     id,
@@ -57,10 +59,10 @@ export function Diagram({ block }: { block: BlockOf<"diagram"> }) {
           fitViewOptions={fitOptions}
           minZoom={0.2}
           ariaLabelConfig={{
-            "controls.ariaLabel": "Controles del diagrama",
-            "controls.zoomIn.ariaLabel": "Acercar",
-            "controls.zoomOut.ariaLabel": "Alejar",
-            "controls.fitView.ariaLabel": "Ajustar a la vista",
+            "controls.ariaLabel": en ? "Diagram controls" : "Controles del diagrama",
+            "controls.zoomIn.ariaLabel": en ? "Zoom in" : "Acercar",
+            "controls.zoomOut.ariaLabel": en ? "Zoom out" : "Alejar",
+            "controls.fitView.ariaLabel": en ? "Fit view" : "Ajustar a la vista",
           }}
           className="[--xy-controls-button-background-color:var(--card)] [--xy-controls-button-background-color-hover:var(--muted)] [--xy-controls-button-border-color:var(--border)] [--xy-controls-button-color:var(--card-foreground)] [--xy-controls-button-color-hover:var(--foreground)] [--xy-node-background-color:var(--card)] [--xy-node-border:1px_solid_var(--border-strong)] [--xy-node-border-radius:var(--radius-lg)] [--xy-node-color:var(--card-foreground)] [&_.react-flow__handle]:invisible"
         >
@@ -69,7 +71,7 @@ export function Diagram({ block }: { block: BlockOf<"diagram"> }) {
         </ReactFlow>
       </div>
       <details className="text-sm text-muted-foreground">
-        <summary className="cursor-pointer">Conexiones en texto</summary>
+        <summary className="cursor-pointer">{en ? "Connections as text" : "Conexiones en texto"}</summary>
         <ul className="mt-2 grid list-disc gap-1 pl-5">
           {edges.map(({ id, source, target, label }) => (
             <li key={id}>{labels.get(source)} → {labels.get(target)}{label && <> ({label})</>}</li>
