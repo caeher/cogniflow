@@ -78,7 +78,22 @@ export const demoSessions: LearningSession[] = [
             {
               type: "explanation",
               markdown:
-                "### La pendiente mide el cambio\n\nSi avanzas 1 unidad en *x* y la función sube 2, la pendiente es **2**. Si baja 2, es **−2**.\n\n**Ejemplo.** Una recta pasa por (1, 3) y (3, 7). Sube 4 mientras avanza 2, así que su pendiente es 4 ÷ 2 = 2.\n\nPara pensar: ¿qué pendiente tiene una recta horizontal?",
+                "### La pendiente mide el cambio\n\nSi avanzas 1 unidad en *x* y la función sube 2, la pendiente es **2**. Si baja 2, es **−2**.\n\n**Ejemplo.** Una recta pasa por (1, 3) y (3, 7). Sube 4 mientras avanza 2.\n\n$$\nm = \\frac{\\Delta y}{\\Delta x} = \\frac{4}{2} = 2\n$$\n\nPara pensar: ¿qué pendiente tiene una recta horizontal?",
+            },
+            {
+              type: "diagram",
+              title: "Cómo calcular la pendiente",
+              rows: [
+                [{ id: "puntos", label: "Elige dos puntos de la recta" }],
+                [{ id: "avance", label: "Calcula el cambio en x" }, { id: "altura", label: "Calcula el cambio en y" }],
+                [{ id: "pendiente", label: "Divide el cambio en y por el cambio en x" }],
+              ],
+              edges: [
+                { source: "puntos", target: "avance", label: null },
+                { source: "puntos", target: "altura", label: null },
+                { source: "avance", target: "pendiente", label: null },
+                { source: "altura", target: "pendiente", label: null },
+              ],
             },
             {
               type: "quiz",

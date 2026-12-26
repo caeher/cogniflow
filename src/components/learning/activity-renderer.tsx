@@ -2,6 +2,7 @@
 
 import { Alert, AlertDescription } from "ues-ui";
 import { DataChart } from "@/components/activities/chart";
+import { Diagram } from "@/components/activities/diagram";
 import { Explanation } from "@/components/activities/explanation";
 import { Flashcard } from "@/components/activities/flashcard";
 import { GradientSimulator } from "@/components/activities/gradient";
@@ -32,5 +33,7 @@ export function ActivityRenderer({ block, onEvent, quizControls }: Props) {
       return <GradientSimulator block={parsed.data} onEvent={onEvent} />;
     case "chart":
       return <DataChart block={parsed.data} />;
+    case "diagram":
+      return <Diagram block={parsed.data} />;
   }
 }

@@ -21,6 +21,23 @@ describe("ActivityRenderer", () => {
     expect(screen.queryByText(/alert\(1\)/)).toBeNull();
   });
 
+  it("muestra un diagrama con controles y conexiones en texto", async () => {
+    const onEvent = vi.fn();
+    render(<ActivityRenderer block={{
+      type: "diagram",
+      title: "Cambios de estado",
+      rows: [[{ id: "hielo", label: "Sólido" }], [{ id: "agua", label: "Líquido" }]],
+      edges: [{ source: "hielo", target: "agua", label: "Fusión" }],
+    }} onEvent={onEvent} />);
+    const region = screen.getByRole("region", { name: "Cambios de estado" });
+    expect(region.textContent).toContain("Sólido");
+    expect(region.textContent).toContain("Líquido");
+    expect(screen.getByRole("button", { name: "Ajustar a la vista" })).toBeTruthy();
+    await userEvent.click(screen.getByText("Conexiones en texto"));
+    expect(screen.getByText("Sólido → Líquido (Fusión)").closest("details")?.open).toBe(true);
+    expect(onEvent).not.toHaveBeenCalled();
+  });
+
   it("envía una sola vez el quiz y muestra el feedback", async () => {
     const onEvent = vi.fn().mockResolvedValue({ feedback: { result: "correct", message: "Exacto." } });
     render(<ActivityRenderer block={quiz} onEvent={onEvent} />);

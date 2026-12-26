@@ -36,13 +36,21 @@ const textOf = (chunks: TutorChunk[]) => chunks.map((chunk) => (chunk.type === "
 const text = 'Línea 1\n\n$$\\frac{a}{b}$$ y "comillas" con ñ';
 const card = { type: "flashcard", front: "¿f′(x²)?", back: "2x" };
 const chart = { type: "chart", title: "T", xLabel: "x", yLabel: "y", labels: ["a", "b"], values: [1, 2.5] };
+const diagram = {
+  type: "diagram",
+  title: "Cambios de estado",
+  rows: [[{ id: "hielo", label: "Sólido" }], [{ id: "agua", label: "Líquido" }]],
+  edges: [{ source: "hielo", target: "agua", label: null }],
+};
 
 describe("proveedor del tutor", () => {
   it.each([1, 3, 1000])("reconstruye texto y bloques con fragmentos de %s caracteres", async (size) => {
-    const { provider } = fakeProvider(slices(JSON.stringify({ text, blocks: [card, chart] }), size));
+    const { provider } = fakeProvider(slices(JSON.stringify({ text, blocks: [card, chart, diagram] }), size));
     const chunks = await collect(provider);
     expect(textOf(chunks)).toBe(text);
-    expect(chunks.filter(({ type }) => type === "block")).toEqual([{ type: "block", block: card }, { type: "block", block: chart }]);
+    expect(chunks.filter(({ type }) => type === "block")).toEqual([
+      { type: "block", block: card }, { type: "block", block: chart }, { type: "block", block: diagram },
+    ]);
   });
 
   it("descarta los bloques que no cumplen el esquema y limita su número", async () => {
@@ -50,6 +58,12 @@ describe("proveedor del tutor", () => {
     const broken = { ...chart, values: [1] };
     const { provider } = fakeProvider([JSON.stringify({ text, blocks: [broken, card, card, card] })]);
     expect((await collect(provider)).filter(({ type }) => type === "block")).toHaveLength(2);
+  });
+
+  it("descarta un diagrama que conecta con un nodo inexistente", async () => {
+    const broken = { ...diagram, edges: [{ ...diagram.edges[0], target: "desconocido" }] };
+    const { provider } = fakeProvider([JSON.stringify({ text, blocks: [broken, card] })]);
+    expect((await collect(provider)).filter(({ type }) => type === "block")).toEqual([{ type: "block", block: card }]);
   });
 
   it("empieza de cero si interviene el modelo de respaldo", async () => {

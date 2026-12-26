@@ -1,4 +1,4 @@
-import { BookOpen, ChartColumn, CircleHelp, Layers, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { BookOpen, ChartColumn, CircleHelp, Layers, SlidersHorizontal, Workflow, type LucideIcon } from "lucide-react";
 import type { Block } from "./schema";
 
 /** Catálogo cerrado de bloques. El montaje está en `components/learning/activity-renderer`. */
@@ -8,6 +8,7 @@ export const blockRegistry: Record<Block["type"], { label: string; icon: LucideI
   flashcard: { label: "Tarjeta de repaso", icon: Layers },
   gradient: { label: "Simulador", icon: SlidersHorizontal },
   chart: { label: "Gráfico", icon: ChartColumn },
+  diagram: { label: "Diagrama", icon: Workflow },
 };
 
 /** Texto que identifica un bloque en listados. */
@@ -21,6 +22,8 @@ export function blockTitle(block: Block): string {
       return "Descenso del gradiente en f(x) = x²";
     case "chart":
       return block.title ?? "Comparación de datos";
+    case "diagram":
+      return block.title;
     case "explanation":
       return "Explicación del concepto";
   }

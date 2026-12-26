@@ -57,12 +57,50 @@ export const chartBlock = z
     message: "labels y values deben tener la misma longitud",
   });
 
+const diagramNodeId = z.string().min(1).max(32).regex(/^[a-zA-Z0-9_-]+$/);
+const diagramNode = z.strictObject({ id: diagramNodeId, label: axisLabel });
+const diagramEdge = z.strictObject({
+  source: diagramNodeId,
+  target: diagramNodeId,
+  label: z.string().trim().min(1).max(32).nullable(),
+});
+
+export const diagramBlock = z.strictObject({
+  type: z.literal("diagram"),
+  title: axisLabel,
+  rows: z.array(z.array(diagramNode).min(1).max(3)).min(2).max(6),
+  edges: z.array(diagramEdge).min(1).max(24),
+}).superRefine(({ rows, edges }, ctx) => {
+  const rowOf = new Map<string, number>();
+  rows.forEach((nodes, row) => nodes.forEach(({ id }, column) => {
+    if (rowOf.has(id)) {
+      ctx.addIssue({ code: "custom", path: ["rows", row, column, "id"], message: "Los ids deben ser únicos" });
+    }
+    rowOf.set(id, row);
+  }));
+
+  const connections = new Set<string>();
+  edges.forEach(({ source, target }, index) => {
+    const from = rowOf.get(source);
+    const to = rowOf.get(target);
+    if (from === undefined || to === undefined || from >= to) {
+      ctx.addIssue({ code: "custom", path: ["edges", index], message: "La flecha debe conectar nodos de arriba hacia abajo" });
+    }
+    const connection = `${source}:${target}`;
+    if (connections.has(connection)) {
+      ctx.addIssue({ code: "custom", path: ["edges", index], message: "La flecha está repetida" });
+    }
+    connections.add(connection);
+  });
+});
+
 export const blockSchema = z.discriminatedUnion("type", [
   explanationBlock,
   quizBlock,
   flashcardBlock,
   gradientBlock,
   chartBlock,
+  diagramBlock,
 ]);
 
 export const presentationSchema = z.strictObject({
