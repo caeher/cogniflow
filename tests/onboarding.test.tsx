@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountGate } from "@/components/auth/account-gate";
@@ -95,7 +95,8 @@ describe("onboarding", () => {
     await screen.findByRole("button", { name: "Siguiente" });
 
     for (const next of ["Siguiente", "Siguiente", "Ver mi ruta"]) {
-      await userEvent.click(screen.getAllByRole("radio")[0]);
+      const answers = screen.getByRole("radiogroup", { name: "Opciones de respuesta" });
+      await userEvent.click(within(answers).getAllByRole("radio")[0]);
       await click(next);
     }
     expect(screen.getByRole("heading", { name: "Empezarás por: Pendiente" })).toBeTruthy();
