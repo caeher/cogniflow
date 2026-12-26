@@ -9,21 +9,30 @@ import { blockSchema, type Block } from "@/lib/genui/schema";
 import type { CreateSessionInput } from "@/lib/learning/contracts";
 import { validModelQuestion, type ModelQuestion } from "@/lib/learning/questions";
 import { CURRICULUM_PROMPT, curriculumOutput } from "./curriculum";
-import { TUTOR_PROMPT, tutorOutput, type TutorContext } from "./prompts";
+import {
+  ASSESSMENT_PROMPT, assessmentOutput, TUTOR_PROMPT, tutorBlock, tutorOutputFor, type AssessmentContext, type TutorContext,
+} from "./prompts";
 
 export type TutorChunk = { type: "text"; delta: string } | { type: "block"; block: Block } | { type: "reset" } |
-  { type: "assessment"; question: ModelQuestion };
+  { type: "assessment"; question?: ModelQuestion };
 
 type CurriculumContext = Pick<CreateSessionInput, "goal" | "language" | "minutes"> & {
   declaredLevel: NonNullable<CreateSessionInput["onboarding"]>["level"] | null;
 };
-type ModelContext = TutorContext | CurriculumContext;
+type ModelRequest = {
+  context: TutorContext | CurriculumContext | AssessmentContext;
+  instructions: string;
+  name: string;
+  output: z.ZodType;
+  maxTokens: number;
+};
 
 /** El modelo respondió, pero su salida no se puede usar. Repetir la petición puede funcionar. */
 export class InvalidOutputError extends Error {}
 
 export interface TutorProvider {
   generateCurriculum(context: CurriculumContext, signal: AbortSignal): Promise<unknown>;
+  generateAssessment?(context: AssessmentContext, signal: AbortSignal): Promise<ModelQuestion | undefined>;
   /** Emite el texto según llega y cada bloque cuando está completo y validado. `reset` descarta lo emitido. */
   streamTurn(context: TutorContext, signal: AbortSignal): AsyncGenerator<TutorChunk>;
 }
@@ -51,18 +60,17 @@ export function getProvider(): TutorProvider | null {
 }
 
 export function createOpenAIProvider(client: OpenAI, model: string, effort?: ReasoningEffort): TutorProvider {
-  async function* readResponse(context: ModelContext, signal: AbortSignal): AsyncGenerator<JsonChunk> {
-    const tutoring = "task" in context;
+  async function* readResponse({ context, instructions, name, output, maxTokens }: ModelRequest, signal: AbortSignal): AsyncGenerator<JsonChunk> {
     const options = { signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT)]) };
     const request = (level?: ReasoningEffort) => client.responses.create(
       {
         model,
-        instructions: tutoring ? TUTOR_PROMPT : CURRICULUM_PROMPT,
+        instructions,
         input: JSON.stringify(context),
-        text: { format: tutoring ? zodTextFormat(tutorOutput, "tutor_turn") : zodTextFormat(curriculumOutput, "curriculum") },
+        text: { format: zodTextFormat(output, name) },
         ...(level && { reasoning: { effort: level } }),
         // La API incluye los tokens de razonamiento en el límite de salida.
-        max_output_tokens: !level || level === "none" ? (tutoring ? 5000 : 8000) : 25_000,
+        max_output_tokens: !level || level === "none" ? maxTokens : 25_000,
         store: false,
         stream: true,
       },
@@ -100,15 +108,14 @@ export function createOpenAIProvider(client: OpenAI, model: string, effort?: Rea
 }
 
 export function createProvider(client: Anthropic, model: string): TutorProvider {
-  async function* readResponse(context: ModelContext, signal: AbortSignal): AsyncGenerator<JsonChunk> {
-    const tutoring = "task" in context;
+  async function* readResponse({ context, instructions, output }: ModelRequest, signal: AbortSignal): AsyncGenerator<JsonChunk> {
     const stream = await client.beta.messages.create(
       {
         model,
         max_tokens: 16_000,
-        system: tutoring ? TUTOR_PROMPT : CURRICULUM_PROMPT,
+        system: instructions,
         messages: [{ role: "user", content: JSON.stringify(context) }],
-        output_config: { format: tutoring ? betaZodOutputFormat(tutorOutput) : betaZodOutputFormat(curriculumOutput) },
+        output_config: { format: betaZodOutputFormat(output) },
         stream: true,
       },
       { signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT)]) },
@@ -134,14 +141,28 @@ export function createProvider(client: Anthropic, model: string): TutorProvider 
 
 type JsonChunk = { delta: string } | { type: "reset" };
 
-function providerFromReader(read: (context: ModelContext, signal: AbortSignal) => AsyncIterable<JsonChunk>): TutorProvider {
+function providerFromReader(read: (request: ModelRequest, signal: AbortSignal) => AsyncIterable<JsonChunk>): TutorProvider {
+  async function readComplete(request: ModelRequest, signal: AbortSignal) {
+    let json = "";
+    for await (const chunk of read(request, signal)) json = "delta" in chunk ? json + chunk.delta : "";
+    return readJson(json, true);
+  }
+
   return {
-    async generateCurriculum(context, signal) {
-      let json = "";
-      for await (const chunk of read(context, signal)) json = "delta" in chunk ? json + chunk.delta : "";
-      return readJson(json, true);
+    generateCurriculum(context, signal) {
+      return readComplete({ context, instructions: CURRICULUM_PROMPT, name: "curriculum", output: curriculumOutput, maxTokens: 8000 }, signal);
     },
-    streamTurn: (context, signal) => parseTutorStream(read(context, signal)),
+    async generateAssessment(context, signal) {
+      const output = await readComplete({
+        context, instructions: ASSESSMENT_PROMPT, name: "tutor_assessment", output: assessmentOutput, maxTokens: 5000,
+      }, signal);
+      return assessmentOutput.safeParse(output).data;
+    },
+    streamTurn(context, signal) {
+      return parseTutorStream(read({
+        context, instructions: TUTOR_PROMPT, name: "tutor_turn", output: tutorOutputFor(context.task), maxTokens: 5000,
+      }, signal));
+    },
   };
 }
 
@@ -161,8 +182,8 @@ async function* parseTutorStream(chunks: AsyncIterable<JsonChunk>): AsyncGenerat
     const ready = Math.min(complete ? received.length : received.length - 1, MAX_BLOCKS);
     for (; blocks < ready; blocks++) {
       // La salida del modelo solo permite estos bloques y no acepta IDs del servidor.
-      const candidate = tutorOutput.shape.blocks.element.safeParse(received[blocks]);
-      const block = candidate.success && blockSchema.safeParse(candidate.data);
+      const candidate = tutorBlock.safeParse(received[blocks]);
+      const block = candidate.success && blockSchema.safeParse(toPresentationBlock(candidate.data));
       if (block && block.success) yield { type: "block", block: block.data };
       else console.warn("Bloque del tutor descartado.");
     }
@@ -183,8 +204,14 @@ async function* parseTutorStream(chunks: AsyncIterable<JsonChunk>): AsyncGenerat
     throw new InvalidOutputError("Respuesta del tutor sin texto o bloques válidos");
   }
   yield* advance(output, true);
-  const assessment = validModelQuestion.safeParse(output.assessment);
-  if (assessment.success) yield { type: "assessment", question: assessment.data };
+  if (output.assessment != null) yield { type: "assessment", question: validModelQuestion.safeParse(output.assessment).data };
+}
+
+/** Convierte los puntos del modelo al formato de presentación v1. */
+function toPresentationBlock(block: z.infer<typeof tutorBlock>) {
+  if (block.type !== "chart") return block;
+  const { points, ...chart } = block;
+  return { ...chart, labels: points.map(({ label }) => label), values: points.map(({ value }) => value) };
 }
 
 function readJson(json: string, complete: boolean): { text?: unknown; blocks?: unknown; assessment?: unknown } {
