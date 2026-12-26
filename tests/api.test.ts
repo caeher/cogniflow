@@ -69,6 +69,7 @@ beforeEach(() => {
   jar.clear();
   vi.stubEnv("LLM_API_KEY", "");
   vi.stubEnv("OPENAI_API_KEY", "");
+  vi.stubEnv("OPENAI_REASONING_EFFORT", "");
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -316,11 +317,11 @@ describe.each(["sqlite", "postgres"] as const)("API de aprendizaje en %s", (kind
       return { sessionId, partials, result };
     };
 
-    it("usa OpenAI desde la ruta autenticada cuando se configura la clave", async () => {
+    it("usa el esfuerzo configurado en el entorno en cada turno de OpenAI", async () => {
       vi.stubEnv("OPENAI_API_KEY", "test");
       vi.stubEnv("OPENAI_MODEL", "gpt-5.4-mini");
       const content = JSON.stringify({ text: "Aprendamos con un ejemplo.", blocks: [flashcard] });
-      const fetchOpenAI = vi.fn(async () => new Response([
+      const fetchOpenAI = vi.fn<typeof fetch>(async () => new Response([
         `data: ${JSON.stringify({ type: "response.output_text.delta", delta: content })}\n\n`,
         'data: {"type":"response.completed"}\n\n',
       ].join(""), { headers: { "Content-Type": "text/event-stream" } }));
@@ -328,9 +329,21 @@ describe.each(["sqlite", "postgres"] as const)("API de aprendizaje en %s", (kind
       const { sessionId } = await start();
       const result = await turn(sessionId, sessionId);
       expect(fetchOpenAI).toHaveBeenCalledTimes(1);
+      const requestBody = (index: number) => JSON.parse(String(fetchOpenAI.mock.calls[index][1]?.body));
+      expect(requestBody(0)).not.toHaveProperty("reasoning");
       expect(result.message).toMatchObject({ text: "Aprendamos con un ejemplo.", origin: "model" });
       expect(result.message.presentation?.blocks.map(({ type }) => type)).toEqual(["flashcard", "quiz"]);
       expect((await load(sessionId)).messages.at(-1)).toEqual(result.message);
+
+      vi.stubEnv("OPENAI_REASONING_EFFORT", " xhigh ");
+      await turn(sessionId, uuid(), "¿Puedes usar otro ejemplo?");
+      expect(requestBody(1)).toMatchObject({ reasoning: { effort: "xhigh" } });
+      expect(requestBody(1).max_output_tokens).toBeGreaterThan(requestBody(0).max_output_tokens);
+      expect(JSON.parse(requestBody(1).input)).not.toHaveProperty("reasoningEffort");
+
+      vi.stubEnv("OPENAI_REASONING_EFFORT", "");
+      await turn(sessionId, uuid(), "¿Puedes explicarlo otra vez?");
+      expect(requestBody(2)).not.toHaveProperty("reasoning");
     });
 
     it("transmite el texto, guarda los bloques y añade la pregunta revisada", async () => {

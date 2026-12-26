@@ -124,4 +124,22 @@ describe("tutor con OpenAI Responses", () => {
     const { provider } = openAIProvider(['{"text":"Hola","blocks":[']);
     await expect(collect(provider)).rejects.toThrow(InvalidOutputError);
   });
+
+  it("usa el esfuerzo predeterminado si el modelo configurado rechaza el nivel", async () => {
+    const delta = JSON.stringify({ text, blocks: [] });
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(Response.json({
+        error: { code: "unsupported_value", param: "reasoning.effort", message: "Esfuerzo no admitido" },
+      }, { status: 400 }))
+      .mockResolvedValueOnce(new Response([
+        `data: ${JSON.stringify({ type: "response.output_text.delta", delta })}\n\n`,
+        'data: {"type":"response.completed"}\n\n',
+      ].join(""), { headers: { "Content-Type": "text/event-stream" } }));
+    const provider = createOpenAIProvider(new OpenAI({ apiKey: "test", fetch, maxRetries: 0 }), "otro-modelo", "high");
+    expect(textOf(await collect(provider))).toBe(text);
+    const bodies = fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]).toMatchObject({ reasoning: { effort: "high" } });
+    expect(bodies[1]).not.toHaveProperty("reasoning");
+  });
 });

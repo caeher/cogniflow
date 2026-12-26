@@ -4,6 +4,7 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import { parse, Allow } from "partial-json";
+import { z } from "zod";
 import { blockSchema, type Block } from "@/lib/genui/schema";
 import { TUTOR_PROMPT, tutorOutput, type TutorContext } from "./prompts";
 
@@ -19,33 +20,52 @@ export interface TutorProvider {
 
 const MAX_BLOCKS = 3;
 const TIMEOUT = 90_000;
+const openAIEffort = z.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max"], {
+  error: "OPENAI_REASONING_EFFORT debe ser none, minimal, low, medium, high, xhigh o max.",
+});
+type ReasoningEffort = z.infer<typeof openAIEffort>;
 
 /** `null` si no hay clave: el orquestador usa entonces las lecciones preparadas. */
 export function getProvider(): TutorProvider | null {
   const openaiKey = process.env.OPENAI_API_KEY?.trim();
   if (openaiKey) {
+    const configuredEffort = process.env.OPENAI_REASONING_EFFORT?.trim();
+    const effort = configuredEffort ? openAIEffort.parse(configuredEffort) : undefined;
     const client = new OpenAI({ apiKey: openaiKey, timeout: TIMEOUT, maxRetries: 1 });
-    return createOpenAIProvider(client, process.env.OPENAI_MODEL?.trim() || "gpt-5.4-mini");
+    return createOpenAIProvider(client, process.env.OPENAI_MODEL?.trim() || "gpt-5.4-mini", effort);
   }
   const apiKey = process.env.LLM_API_KEY?.trim();
   if (!apiKey) return null;
   return createProvider(new Anthropic({ apiKey, timeout: TIMEOUT, maxRetries: 1 }), process.env.LLM_MODEL?.trim() || "claude-opus-5-6");
 }
 
-export function createOpenAIProvider(client: OpenAI, model: string): TutorProvider {
+export function createOpenAIProvider(client: OpenAI, model: string, effort?: ReasoningEffort): TutorProvider {
   async function* readResponse(context: TutorContext, signal: AbortSignal): AsyncGenerator<JsonChunk> {
-    const stream = await client.responses.create(
+    const options = { signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT)]) };
+    const request = (level?: ReasoningEffort) => client.responses.create(
       {
         model,
         instructions: TUTOR_PROMPT,
         input: JSON.stringify(context),
         text: { format: zodTextFormat(tutorOutput, "tutor_turn") },
-        max_output_tokens: 2200,
+        ...(level && { reasoning: { effort: level } }),
+        // La API incluye los tokens de razonamiento en el límite de salida.
+        max_output_tokens: !level || level === "none" ? 2200 : 25_000,
         store: false,
         stream: true,
       },
-      { signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT)]) },
+      options,
     );
+    const stream = await request(effort).catch((error: unknown) => {
+      // OPENAI_MODEL puede apuntar a un modelo con otros niveles de esfuerzo.
+      if (effort && error instanceof OpenAI.BadRequestError &&
+        (error.param === "reasoning.effort" || error.param === "reasoning") &&
+        (error.code === "unsupported_value" || error.code === "unsupported_parameter")) {
+        console.warn(`El nivel ${effort} es incompatible con ${model}. Se usará el esfuerzo predeterminado.`);
+        return request();
+      }
+      throw error;
+    });
     for await (const event of stream) {
       switch (event.type) {
         case "response.output_text.delta":
