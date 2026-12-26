@@ -81,7 +81,7 @@ Pantallas (src/app) y componentes (src/components)
 1. Con el objetivo, el nivel declarado, el idioma y el tiempo disponible, el modelo genera un grafo de conceptos, una introducción y tres preguntas de diagnóstico. El servidor los valida y guarda juntos.
 2. `ActivityRenderer` muestra las preguntas del diagnóstico y guarda cada respuesta al avanzar. La ruta se recalcula con el dominio registrado y el diagnóstico se puede retomar después de recargar.
 3. En cada turno el modelo recibe el concepto recomendado, el historial reciente y las evidencias de esa sesión. Streamdown muestra el Markdown y `ActivityRenderer` muestra los bloques interactivos validados.
-4. Cada lección incluye una evaluación nueva. El servidor guarda la clave y las explicaciones de las opciones por separado, y envía solo la pregunta y sus opciones antes de que el estudiante responda.
+4. El tutor propone una actividad evaluable en cada lección y también cuando el estudiante la pide en el chat. Si la primera evaluación falla, el tutor intenta generar solo la pregunta de nuevo. La explicación y los bloques válidos se conservan. El servidor guarda la clave y el feedback de cada opción y publica solo la pregunta y sus opciones.
 
 Si el proveedor devuelve una salida inválida, se reintenta una vez. Si la generación falla, el estudiante puede reintentar desde el mismo punto. Las sesiones y turnos guardados se pueden consultar aunque el proveedor esté caído.
 
