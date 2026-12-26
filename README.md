@@ -35,7 +35,7 @@ Para activar el tutor, configura `OPENAI_API_KEY` en `.env.local` y reinicia el 
 
 Para fijar el esfuerzo para todo el tutor, añade `OPENAI_REASONING_EFFORT=medium` a `.env.local` y reinicia el servidor. Los niveles disponibles dependen del modelo. Si OpenAI rechaza el nivel por incompatibilidad, el tutor vuelve a pedir la respuesta con el esfuerzo predeterminado del modelo.
 
-Para activar el restablecimiento de contraseña, configura las tres variables del correo. Los enlaces caducan a los 30 minutos, se pueden usar una vez y el cambio de contraseña cierra las sesiones abiertas de la cuenta.
+El registro y el inicio de sesión funcionan sin verificación por correo. Para mostrar y activar la recuperación de contraseña en cuentas reales, configura `RESEND_API_KEY`, `RESET_EMAIL_FROM` y `APP_URL`. Los enlaces caducan a los 30 minutos, se pueden usar una vez y el cambio de contraseña cierra las sesiones abiertas de la cuenta.
 
 Al crear por primera vez una cuenta real desde un navegador con progreso de la versión anterior, CogniFlow vincula ese progreso a la cuenta nueva. Las contraseñas del acceso simulado eran de ejemplo. Quienes usaban ese acceso deben registrarse.
 

@@ -92,7 +92,7 @@ export default function LandingPage() {
       </main>
 
       <footer className="mx-auto grid max-w-6xl gap-1 px-4 py-8 text-sm text-muted-foreground sm:px-6">
-        <p>CogniFlow está en desarrollo: por ahora funciona con datos de ejemplo.</p>
+        <p>CogniFlow está en desarrollo: el catálogo cubre fundamentos de Machine Learning.</p>
         <p>No cuenta con el aval de la Universidad de El Salvador.</p>
       </footer>
     </div>
